@@ -1,0 +1,1 @@
+-r ../labs/upst/requirements.txt

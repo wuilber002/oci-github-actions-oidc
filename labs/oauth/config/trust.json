@@ -1,0 +1,17 @@
+{
+  "schemas": [
+    "urn:ietf:params:scim:schemas:oracle:idcs:IdentityPropagationTrust"
+  ],
+  "name": "RENDERED_BY_CONFIGURE",
+  "type": "JWT",
+  "subjectType": "User",
+  "active": true,
+  "allowImpersonation": true,
+  "issuer": "https://token.actions.githubusercontent.com",
+  "publicKeyEndpoint": "https://token.actions.githubusercontent.com/.well-known/jwks",
+  "oauthClients": [],
+  "clientClaimName": "sub",
+  "clientClaimValues": [],
+  "impersonationServiceUsers": [],
+  "claimValidations": []
+}

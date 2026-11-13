@@ -1,0 +1,35 @@
+name: OCI OAUTH Integration
+on:
+  workflow_dispatch:
+    inputs:
+      test_case:
+        description: Teste positivo ou rejeicao esperada
+        type: choice
+        default: positive
+        options:
+          - positive
+          - wrong-audience
+          - bad-secret
+permissions: {}
+jobs:
+  validate-oauth:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Trocar OIDC e validar OAUTH
+        env:
+          LAB_KIND: oauth
+          TEST_CASE: ${{ inputs.test_case }}
+          OCI_DOMAIN_URL: ${{ vars.OAUTH_DOMAIN_URL }}
+          OCI_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+          OIDC_AUDIENCE: ${{ vars.OAUTH_AUDIENCE }}
+          EXPECTED_REPOSITORY: ${{ vars.OAUTH_EXPECTED_REPOSITORY }}
+          EXPECTED_BRANCH: ${{ vars.OAUTH_EXPECTED_BRANCH }}
+          OCI_SERVICE_USER_ID: ${{ vars.OAUTH_SERVICE_USER_ID }}
+          OCI_SCOPE: ${{ vars.OAUTH_SCOPE }}
+          OCI_CLIENT_SECRET: ${{ secrets.OAUTH_CLIENT_SECRET }}
+        run: python3 scripts/validate.py

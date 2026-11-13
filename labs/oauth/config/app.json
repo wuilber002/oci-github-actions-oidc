@@ -1,0 +1,16 @@
+{
+  "schemas": [
+    "urn:ietf:params:scim:schemas:oracle:idcs:App"
+  ],
+  "basedOnTemplate": {
+    "value": "CustomWebAppTemplateId"
+  },
+  "displayName": "RENDERED_BY_CONFIGURE",
+  "description": "GitHub OIDC to OAUTH laboratory",
+  "isOAuthClient": true,
+  "clientType": "confidential",
+  "allowedGrants": [
+    "client_credentials"
+  ],
+  "active": false
+}

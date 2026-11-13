@@ -1,99 +1,80 @@
-# Laboratório de integração entre GitHub Actions e OCI
+# Laboratórios GitHub Actions e OCI com OIDC
 
-Use este laboratório para entender e configurar a autenticação de um GitHub Actions workflow no OCI com OIDC e Resource Principal Session Token (RPST).
+Três laboratórios independentes para comparar a troca do token OIDC do GitHub por credenciais temporárias OCI. Todos executam em runners hospedados no GitHub e usam os CLIs OCI e GitHub na configuração local.
 
-O workflow roda no GitHub, recebe um token temporário OCI e testa a listagem de objetos de um bucket privado. O fluxo utiliza um aplicativo OAuth com `client_id` e `client_secret`, armazenado como GitHub Actions Secret. Não exige uma chave de API de usuário OCI no workflow.
+| Lab | Token recebido | Identidade representada | Validação |
+| --- | --- | --- | --- |
+| [RPST](labs/rpst/README.md) | Resource Principal Session Token | Workload federado | Listar até 10 objetos de um bucket |
+| [OAuth Access Token](labs/oauth/README.md) | OAuth Access Token | Service user por impersonação | Consultar o usuário de teste na API do Identity Domain |
+| [UPST](labs/upst/README.md) | User Principal Security Token | Service user por impersonação | Listar até 10 objetos de um bucket |
 
-## Como funciona a autenticação
+**Os três caminhos deste repositório autenticam a troca com Client ID e Client Secret.** O Client Secret é persistente e fica em GitHub Actions Secrets. Os JWTs e os tokens recebidos são temporários; RPST e UPST também usam uma chave RSA temporária por execução. Isso não demonstra autenticação sem segredo persistente.
 
-O fluxo abaixo acontece a cada execução, depois que o app OAuth, a trust e a policy foram configurados. Ele está dividido em três etapas e mostra o caminho de sucesso.
-
-### 1. Obter o token GitHub e gerar a chave temporária
-
-O GitHub disponibiliza os parâmetros e o segredo ao job. Com a permissão `id-token: write`, o runner solicita um JWT OIDC para a audience configurada e gera um par RSA em memória.
-
-```mermaid
-sequenceDiagram
-    participant G as GitHub Actions e OIDC
-    participant R as Runner hospedado no GitHub
-    G->>R: Client ID e parametros via Actions Variables<br/>Client Secret via Actions Secrets
-    R->>G: Solicita JWT OIDC com a audience configurada
-    G-->>R: JWT assinado com claims do repositorio e workflow
-    R->>R: Gera chave publica e privada RSA temporarias
-```
-
-### 2. Autenticar o aplicativo e trocar o JWT por RPST
-
-O JWT identifica o workload GitHub. O Client ID e o Client Secret autenticam o aplicativo autorizado a solicitar a troca. O Identity Domain verifica os dois, aplica as regras da trust e emite um RPST vinculado à chave pública.
-
-```mermaid
-sequenceDiagram
-    participant R as Runner hospedado no GitHub
-    participant D as OCI Identity Domain
-    R->>D: POST /oauth2/v1/token<br/>Basic Auth com Client ID e Client Secret<br/>JWT GitHub + chave publica + res_type + rpst_exp=20
-    D->>D: Autentica o app e confere oauthClients na trust
-    D->>D: Valida assinatura, issuer e validade do JWT<br/>Confere audience, repository, repository_id,<br/>ref e workflow_ref configurados na trust
-    D-->>R: RPST valido por 20 minutos<br/>Vinculado a chave publica e com claims propagadas
-```
-
-### 3. Assinar a chamada OCI e autorizar o acesso ao bucket
-
-O SDK usa o RPST e a chave privada temporária para assinar a chamada `ListObjects`. A autorização considera a policy do laboratório e as demais regras IAM aplicáveis. O diagrama representa essa avaliação lógica; não exige um serviço IAM separado no laboratório.
-
-```mermaid
-sequenceDiagram
-    participant R as Runner hospedado no GitHub
-    participant O as OCI Object Storage e autorizacao IAM
-    R->>O: ListObjects com RPST<br/>Requisicao assinada pela chave privada temporaria
-    O->>O: Valida RPST e assinatura da requisicao
-    O->>O: Avalia tipo do principal, dominio, bucket<br/>e claims propagadas exigidas pela policy do lab<br/>Aplica as demais regras IAM pertinentes
-    O-->>R: Se autorizado, HTTP 200 e ate 10 objetos
-    R->>R: Encerra o processo sem persistir a chave RSA
-```
-
-O JWT GitHub, o RPST e a chave RSA são temporários; o RPST expira ao fim de sua validade. **O Client Secret do app OAuth é persistente** e permanece em Actions Secrets até ser removido ou substituído. O Client ID é um identificador e fica em Actions Variables. A sessão administrativa do OCI CLI é usada somente na configuração e na limpeza locais; não participa da execução do workflow. [Documentação oficial do fluxo JWT → RPST](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/token_exchange_grant_type_workload_id-federation.htm)
+Valide cada integração executando o workflow e conferindo o resultado esperado no guia do laboratório. Testes locais simulados não substituem a verificação da troca de token e da autorização no ambiente OCI de destino.
 
 ## Começar
 
-Execute no Bash, em Linux ou no WSL. Clone este repositório público e copie somente o conteúdo da pasta `lab/` para um diretório novo:
-
 ```bash
-git clone https://github.com/wuilber002/oci-github-actions-oidc-rpst.git oci-wif-examples
-mkdir oci-wif-lab
-cp -a oci-wif-examples/lab/. oci-wif-lab/
-cd oci-wif-lab
+git clone https://github.com/wuilber002/oci-github-actions-oidc-rpst.git
+cd oci-github-actions-oidc-rpst
+
+# Escolha rpst, oauth ou upst. Copie somente um lab para a raiz do seu repo de teste.
+LAB=rpst
+mkdir "../oci-${LAB}-lab"
+cp -a "labs/$LAB/." "../oci-${LAB}-lab/"
+cd "../oci-${LAB}-lab"
 ```
 
-O diretório `oci-wif-lab/` será a raiz do seu próprio repositório. A cópia não inclui o histórico Git do repositório de exemplos.
+Siga o README da pasta copiada. Ele cobre repositório novo ou existente, autenticação local, implantação, execução manual do workflow, resultados esperados e remoção. Cada lab é autossuficiente; não depende de arquivos das outras pastas.
 
-**Siga o [procedimento completo em lab/README.md](lab/README.md).** Ele cobre os pré-requisitos, a criação de um repositório próprio ou o uso de um existente, a configuração dos dois lados pelo CLI, o teste e a limpeza do ambiente OCI e GitHub. Depois da cópia, o mesmo procedimento estará em `oci-wif-lab/README.md`.
+Use repositórios de teste dedicados e configurações locais separadas. Os roteiros interrompem se já houver outra trust do emissor GitHub no mesmo Identity Domain: **execute um lab por vez, limpe-o antes de testar o próximo, ou use domínios separados**. Não removem nem alteram automaticamente trusts existentes.
 
-## O que está na pasta lab
+O catálogo deste repositório publica os workflows dentro de cada lab. Eles só passam a executar no seu repositório de teste depois que a pasta `.github/workflows/` for copiada para a raiz dele. Não é necessário configurar secrets no repositório público do catálogo.
 
-```text
-lab/
-├── README.md
-├── .gitignore
-├── .gitattributes
-├── .github/workflows/oci-wif-integration.yml
-├── config/
-│   ├── lab.env.example
-│   ├── app.json
-│   └── trust.json
-├── requirements.txt
-└── scripts/
-    ├── configure.sh
-    ├── cleanup.sh
-    ├── copy-to-repo.sh
-    ├── render.jq
-    └── validate_oci.py
+## Fluxos de autenticação
+
+### RPST: identidade do workload
+
+```mermaid
+flowchart LR
+    G[OIDC do GitHub] --> E[Troca autenticada com Client ID e Secret]
+    E --> R[RPST ligado a chave RSA temporaria]
+    R --> O[Chamada OCI assinada e autorizada por policy com claims]
 ```
 
-Todos os parâmetros distribuídos são exemplos. Preencha os dados do seu ambiente apenas no arquivo local `config/lab.env`, ignorado pelo Git. Arquivos gerados e estado de execução também ficam fora do versionamento.
+### OAuth: impersonação para APIs do Identity Domain
 
-O laboratório usa um compartment e um bucket já existentes. Cria um aplicativo OAuth sem papel administrativo, uma trust restrita ao repositório e uma policy que permite apenas listar objetos do bucket escolhido.
+```mermaid
+flowchart LR
+    G[OIDC do GitHub] --> E[Troca autenticada com Client ID e Secret]
+    E --> A[OAuth Access Token do service user]
+    A --> U[API Users com Bearer e permissoes do dominio]
+```
 
-## Referências
+### UPST: impersonação para serviços OCI
 
-- [Fluxo JWT para RPST no OCI](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/token_exchange_grant_type_workload_id-federation.htm)
-- [OIDC no GitHub Actions](https://docs.github.com/en/actions/reference/security/oidc)
+```mermaid
+flowchart LR
+    G[OIDC do GitHub] --> E[Troca autenticada com Client ID e Secret]
+    E --> U[UPST do service user ligado a chave RSA temporaria]
+    U --> O[Object Storage com assinatura e policy do grupo]
+```
+
+O JWT GitHub identifica a origem da execução. O aplicativo OAuth autentica quem solicita a troca. A trust valida o emissor e as condições do JWT e define a identidade de destino. O token recebido autentica a chamada seguinte; as permissões continuam sendo avaliadas pela API de destino. A sessão administrativa local não é enviada aos workflows.
+
+## Limpeza e atualização
+
+Cada lab tem `scripts/cleanup.sh plan` e `scripts/cleanup.sh apply`, com estado local para retomar falhas. A limpeza remove os recursos criados pela integração e suas variáveis/secrets no GitHub, e desabilita o workflow. A exclusão opcional do repositório de teste e dos recursos OCI preexistentes está separada no respectivo guia.
+
+Antes de atualizar uma implantação, preserve `.state/`, `.generated/` e `config/lab.env`. Execute a limpeza na mesma cópia usada para implantar a integração. Não substitua arquivos de estado ou parâmetros locais pelos exemplos distribuídos no catálogo.
+
+## Documentação oficial
+
+- [JWT para RPST](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/token_exchange_grant_type_workload_id-federation.htm)
+- [JWT para OAuth Access Token](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/token_exchange_grant_type_oauth.htm)
+- [JWT para UPST](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/json_web_token_exchange.htm)
+- [Uso de OAuth nas APIs do Identity Domain](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/OATOAuthClientWebApp.htm)
+
+## Verificação local do catálogo
+
+Veja [tests/README.md](tests/README.md) para executar a regressão e os testes simulados sem acessar OCI ou GitHub.

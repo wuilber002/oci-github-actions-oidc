@@ -6,7 +6,7 @@ O fluxo usa `client_id` e `client_secret` de um aplicativo OAuth. O segredo fica
 
 Comece **na pasta copiada do laboratório**. Na etapa de preparar o repositório, escolha entre criar um novo ou usar um existente. A partir daí, execute os comandos na raiz do repositório de destino. A pasta `.github/workflows/` precisa ficar nessa raiz para que o GitHub reconheça o workflow.
 
-Veja o [fluxo de autenticação em três etapas no README principal](https://github.com/wuilber002/oci-github-actions-oidc-rpst#como-funciona-a-autenticação).
+Veja o [fluxo de autenticação em três etapas no README principal](https://github.com/wuilber002/oci-github-actions-oidc-rpst#fluxos-de-autenticação).
 
 ## Pré requisitos
 

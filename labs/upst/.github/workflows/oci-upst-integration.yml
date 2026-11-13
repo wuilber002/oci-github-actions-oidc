@@ -1,0 +1,40 @@
+name: OCI UPST Integration
+on:
+  workflow_dispatch:
+    inputs:
+      test_case:
+        description: Teste positivo ou rejeicao esperada
+        type: choice
+        default: positive
+        options:
+          - positive
+          - wrong-audience
+          - bad-secret
+permissions: {}
+jobs:
+  validate-upst:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Instalar SDK OCI
+        run: python3 -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Trocar OIDC e validar UPST
+        env:
+          LAB_KIND: upst
+          TEST_CASE: ${{ inputs.test_case }}
+          OCI_DOMAIN_URL: ${{ vars.UPST_DOMAIN_URL }}
+          OCI_CLIENT_ID: ${{ vars.UPST_CLIENT_ID }}
+          OIDC_AUDIENCE: ${{ vars.UPST_AUDIENCE }}
+          EXPECTED_REPOSITORY: ${{ vars.UPST_EXPECTED_REPOSITORY }}
+          EXPECTED_BRANCH: ${{ vars.UPST_EXPECTED_BRANCH }}
+          OCI_SERVICE_USER_ID: ${{ vars.UPST_SERVICE_USER_ID }}
+          OCI_REGION: ${{ vars.UPST_REGION }}
+          OCI_NAMESPACE: ${{ vars.UPST_NAMESPACE }}
+          OCI_BUCKET: ${{ vars.UPST_BUCKET }}
+          OCI_SERVICE_USER_OCID: ${{ vars.UPST_SERVICE_USER_OCID }}
+          OCI_CLIENT_SECRET: ${{ secrets.UPST_CLIENT_SECRET }}
+        run: python3 scripts/validate.py
