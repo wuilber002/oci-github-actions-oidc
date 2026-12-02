@@ -30,24 +30,6 @@ jobs:
       - name: Obter arquivos do repositorio
         uses: actions/checkout@v7.0.1
 
-      - name: Instalar dependencias da troca RPST
-        run: python3 -m pip install --disable-pip-version-check -r requirements.txt oci-cli
-
-      - name: Trocar OIDC por RPST e preparar profile OCI temporario
-        id: rpst
-        env:
-          OCI_REGION: ${{ vars.OCI_REGION }}
-          OCI_TENANCY_OCID: ${{ vars.OCI_TENANCY_OCID }}
-          OCI_AIDP_ID: ${{ vars.OCI_AIDP_ID }}
-          OCI_DOMAIN_URL: ${{ vars.OCI_DOMAIN_URL }}
-          OCI_CLIENT_ID: ${{ vars.OCI_CLIENT_ID }}
-          OCI_CLIENT_SECRET: ${{ secrets.OCI_CLIENT_SECRET }}
-          EXPECTED_REPOSITORY: ${{ vars.EXPECTED_REPOSITORY }}
-          EXPECTED_BRANCH: ${{ vars.EXPECTED_BRANCH }}
-          OIDC_AUDIENCE: ${{ vars.OIDC_AUDIENCE }}
-          OCI_RES_TYPE: ${{ vars.OCI_RES_TYPE }}
-        run: python3 scripts/exchange_rpst.py
-
       - name: Instalar a CLI oficial AIDP
         env:
           AIDP_CLI_RELEASE_TAG: ${{ vars.AIDP_CLI_RELEASE_TAG }}
@@ -66,6 +48,21 @@ jobs:
           (( ${#wheels[@]} == 2 )) || { echo 'Pacotes AIDP inesperados na release.' >&2; exit 1; }
           python3 -m pip install --disable-pip-version-check "${wheels[@]}"
           aidp --help >/dev/null
+
+      - name: Trocar OIDC por RPST e preparar profile OCI temporario
+        id: rpst
+        env:
+          OCI_REGION: ${{ vars.OCI_REGION }}
+          OCI_TENANCY_OCID: ${{ vars.OCI_TENANCY_OCID }}
+          OCI_AIDP_ID: ${{ vars.OCI_AIDP_ID }}
+          OCI_DOMAIN_URL: ${{ vars.OCI_DOMAIN_URL }}
+          OCI_CLIENT_ID: ${{ vars.OCI_CLIENT_ID }}
+          OCI_CLIENT_SECRET: ${{ secrets.OCI_CLIENT_SECRET }}
+          EXPECTED_REPOSITORY: ${{ vars.EXPECTED_REPOSITORY }}
+          EXPECTED_BRANCH: ${{ vars.EXPECTED_BRANCH }}
+          OIDC_AUDIENCE: ${{ vars.OIDC_AUDIENCE }}
+          OCI_RES_TYPE: ${{ vars.OCI_RES_TYPE }}
+        run: python3 scripts/exchange_rpst.py
 
       - name: Enviar notebook minimo para o workspace AIDP
         env:

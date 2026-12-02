@@ -12,7 +12,7 @@ FILES=(
   .github/workflows/oci-aidp-rpst.yml
   config/app.json config/trust.json config/lab.env.example
   scripts/configure.sh scripts/cleanup.sh scripts/copy-to-repo.sh
-  scripts/render.jq scripts/exchange_rpst.py requirements.txt
+  scripts/render.jq scripts/exchange_rpst.py
   notebooks/hello.ipynb
   docs/oidc-rpst-aidp.svg
 )

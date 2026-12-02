@@ -9,7 +9,7 @@ O Python gera uma chave privada RSA efêmera, obtém o RPST e prepara um profile
 | Arquivo | Função |
 | --- | --- |
 | `README.md` | Procedimento de configuração, teste e limpeza. |
-| `.github/workflows/oci-aidp-rpst.yml` | Workflow acionado manualmente: obtém o RPST, instala a CLI AIDP e usa `notebook update-content` e `notebook get-content` para enviar e conferir o arquivo. |
+| `.github/workflows/oci-aidp-rpst.yml` | Workflow acionado manualmente: instala a CLI AIDP, obtém o RPST e usa `notebook update-content` e `notebook get-content` para enviar e conferir o arquivo. |
 | `config/lab.env.example` | Modelo das variáveis locais do laboratório. Copie para `config/lab.env` e preencha com os dados do seu ambiente. |
 | `config/app.json` | Modelo do aplicativo OAuth confidencial criado no Identity Domain. |
 | `config/trust.json` | Modelo da Identity Propagation Trust que aceita o JWT do GitHub e define a identidade federada. |
@@ -18,7 +18,6 @@ O Python gera uma chave privada RSA efêmera, obtém o RPST e prepara um profile
 | `scripts/exchange_rpst.py` | Solicita o JWT OIDC ao GitHub, gera o par RSA efêmero, troca o JWT por RPST e prepara o profile temporário para a CLI. |
 | `notebooks/hello.ipynb` | Notebook mínimo enviado ao workspace para comprovar escrita e leitura no AIDP. Suas células não são executadas pelo workflow. |
 | `docs/oidc-rpst-aidp.svg` | Ilustra as claims do JWT, sua propagação ao RPST, a policy IAM e o grant do workspace AIDP. |
-| `requirements.txt` | Dependências Python instaladas no runner para a troca de token. |
 | `scripts/cleanup.sh` | Planeja e remove app, trust, policy do lab e configuração do GitHub, conforme o estado local. O notebook é removido separadamente. |
 | `scripts/copy-to-repo.sh` | Copia os arquivos necessários do laboratório para um repositório de teste já existente. |
 | `.gitignore` | Impede o versionamento do arquivo de ambiente, estado, plano e credenciais locais. |
@@ -117,7 +116,7 @@ Na pasta `oci-rpst-aidp-lab`, inicialize o Git, registre somente os arquivos do 
 ```bash
 source <(sed 's/\r$//' config/lab.env)
 git init --initial-branch "$GITHUB_BRANCH"
-git add README.md .gitignore .gitattributes .github config docs scripts notebooks requirements.txt
+git add README.md .gitignore .gitattributes .github config docs scripts notebooks
 git commit -m "Add AIDP RPST laboratory"
 gh repo create "$GITHUB_REPOSITORY" --private --source=. --remote=origin --push
 ```
@@ -134,7 +133,7 @@ gh repo clone "$GITHUB_REPOSITORY" ../oci-rpst-aidp-target
 git -C ../oci-rpst-aidp-target switch "$GITHUB_BRANCH"
 bash scripts/copy-to-repo.sh ../oci-rpst-aidp-target
 cd ../oci-rpst-aidp-target
-git add OCI-AIDP-RPST-LAB.md .gitignore .gitattributes .github config docs scripts notebooks requirements.txt
+git add OCI-AIDP-RPST-LAB.md .gitignore .gitattributes .github config docs scripts notebooks
 git commit -m "Add AIDP RPST laboratory"
 git push origin "$GITHUB_BRANCH"
 ```
