@@ -92,14 +92,21 @@ jobs:
           jq -e '.nbformat == 4 and (.cells | type == "array")' "$notebook_file" >/dev/null || { echo 'Notebook .ipynb invalido.' >&2; exit 1; }
           notebook_path="${NOTEBOOK_DESTINATION:-Shared/oidc-rpst-lab-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.ipynb}"
           [[ "$notebook_path" =~ ^[A-Za-z0-9_./-]+\.ipynb$ && "$notebook_path" != /* && "$notebook_path" != *..* && "$notebook_path" != *//* ]] || { echo 'Destino .ipynb invalido.' >&2; exit 1; }
-          object_path="/Workspace/$notebook_path"
+          body_file="$(mktemp "$RUNNER_TEMP/aidp-notebook-body.XXXXXX")"
+          response_file="$(mktemp "$RUNNER_TEMP/aidp-notebook-response.XXXXXX")"
+          trap 'rm -f -- "$body_file" "$response_file"' EXIT
+          jq -n --slurpfile notebook "$notebook_file" --arg path "$notebook_path" \
+            '{type:"notebook",format:"json",name:($path | split("/") | last),path:$path,content:$notebook[0]}' \
+            > "$body_file"
           aidp --auth security_token --profile RPST --region "$OCI_REGION" \
-            --instance-id "$OCI_AIDP_ID" workspace-object create "$AIDP_WORKSPACE_KEY" \
-            --path "$object_path" \
-            --type NOTEBOOK --is-overwrite true --body "@$notebook_file" >/dev/null
+            --instance-id "$OCI_AIDP_ID" notebook update-content \
+            "$AIDP_WORKSPACE_KEY" "$notebook_path" --body "@$body_file" >/dev/null
           aidp --auth security_token --profile RPST --region "$OCI_REGION" \
-            --instance-id "$OCI_AIDP_ID" workspace-object head "$AIDP_WORKSPACE_KEY" "$object_path" >/dev/null
-          echo "Notebook confirmado no AIDP: workspace=$AIDP_WORKSPACE_KEY path=$object_path"
+            --instance-id "$OCI_AIDP_ID" notebook get-content \
+            "$AIDP_WORKSPACE_KEY" "$notebook_path" > "$response_file"
+          sed '1{/^Response:$/d;}' "$response_file" | jq -e --arg path "$notebook_path" \
+            '(.status | tostring | startswith("200")) and .data.type == "notebook" and .data.path == $path' >/dev/null
+          echo "Notebook confirmado no AIDP: workspace=$AIDP_WORKSPACE_KEY path=/Workspace/$notebook_path"
 
       - name: Remover credenciais temporarias do RPST
         if: always()

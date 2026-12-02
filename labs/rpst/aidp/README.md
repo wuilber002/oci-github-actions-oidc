@@ -9,7 +9,7 @@ O Python gera uma chave privada RSA efêmera, obtém o RPST e prepara um profile
 | Arquivo | Função |
 | --- | --- |
 | `README.md` | Procedimento de configuração, teste e limpeza. |
-| `.github/workflows/oci-aidp-rpst.yml` | Workflow acionado manualmente: obtém o RPST, instala a CLI AIDP, envia o notebook e confirma o arquivo. |
+| `.github/workflows/oci-aidp-rpst.yml` | Workflow acionado manualmente: obtém o RPST, instala a CLI AIDP e usa `notebook update-content` e `notebook get-content` para enviar e conferir o arquivo. |
 | `config/lab.env.example` | Modelo das variáveis locais do laboratório. Copie para `config/lab.env` e preencha com os dados do seu ambiente. |
 | `config/app.json` | Modelo do aplicativo OAuth confidencial criado no Identity Domain. |
 | `config/trust.json` | Modelo da Identity Propagation Trust que aceita o JWT do GitHub e define a identidade federada. |
