@@ -14,10 +14,11 @@ FILES=(
   scripts/configure.sh scripts/cleanup.sh scripts/copy-to-repo.sh
   scripts/render.jq scripts/exchange_rpst.py requirements.txt
   notebooks/hello.ipynb
+  docs/oidc-rpst-aidp.svg
 )
 DESTINATIONS=("${FILES[@]}" OCI-AIDP-RPST-LAB.md)
 [[ ! -f "$SOURCE/config/lab.env" ]] || DESTINATIONS+=(config/lab.env)
-for parent in .github .github/workflows config scripts notebooks; do
+for parent in .github .github/workflows config docs scripts notebooks; do
   [[ ! -L "$TARGET/$parent" ]] || { echo "Destino com link simbolico: $parent. Revise manualmente." >&2; exit 1; }
   [[ ! -e "$TARGET/$parent" || -d "$TARGET/$parent" ]] || { echo "Destino nao e um diretorio: $parent" >&2; exit 1; }
 done
@@ -27,7 +28,7 @@ done
 for name in .gitignore .gitattributes; do
   [[ ! -L "$TARGET/$name" && ( ! -e "$TARGET/$name" || -f "$TARGET/$name" ) ]] || { echo "Revise $name no destino." >&2; exit 1; }
 done
-mkdir -p "$TARGET/.github/workflows" "$TARGET/config" "$TARGET/scripts" "$TARGET/notebooks"
+mkdir -p "$TARGET/.github/workflows" "$TARGET/config" "$TARGET/docs" "$TARGET/scripts" "$TARGET/notebooks"
 for name in "${FILES[@]}"; do
   cp -- "$SOURCE/$name" "$TARGET/$name"
 done

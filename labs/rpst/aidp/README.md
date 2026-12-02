@@ -17,6 +17,7 @@ O Python gera uma chave privada RSA efêmera, obtém o RPST e prepara um profile
 | `scripts/render.jq` | Monta a statement IAM limitada ao repositório, workflow, domínio e compartment configurados. |
 | `scripts/exchange_rpst.py` | Solicita o JWT OIDC ao GitHub, gera o par RSA efêmero, troca o JWT por RPST e prepara o profile temporário para a CLI. |
 | `notebooks/hello.ipynb` | Notebook mínimo enviado ao workspace para comprovar escrita e leitura no AIDP. Suas células não são executadas pelo workflow. |
+| `docs/oidc-rpst-aidp.svg` | Ilustra as claims do JWT, sua propagação ao RPST, a policy IAM e o grant do workspace AIDP. |
 | `requirements.txt` | Dependências Python instaladas no runner para a troca de token. |
 | `scripts/cleanup.sh` | Planeja e remove app, trust, policy do lab e configuração do GitHub, conforme o estado local. O notebook é removido separadamente. |
 | `scripts/copy-to-repo.sh` | Copia os arquivos necessários do laboratório para um repositório de teste já existente. |
@@ -25,7 +26,15 @@ O Python gera uma chave privada RSA efêmera, obtém o RPST e prepara um profile
 
 `config/lab.env`, `.generated/` e `.state/` são criados ou usados localmente e ficam fora do Git. O primeiro guarda valores do ambiente; os outros guardam o plano e os identificadores necessários para retomar ou limpar a configuração. Não publique esses arquivos.
 
-## Fluxo de autenticação e acesso
+## Do GitHub OIDC ao RPST
+
+O desenho adapta ao AIDP as etapas **JWT recebido → claims propagadas ao RPST → policy IAM → permissão do workspace**. Os valores são exemplos; `configure.sh` gera as condições reais para o repositório informado.
+
+![Fluxo GitHub OIDC, OCI RPST, policy IAM e permissão do workspace AIDP](docs/oidc-rpst-aidp.svg)
+
+O job solicita o JWT ao GitHub. Para trocá-lo, usa o aplicativo OAuth configurado com `client_id` e `client_secret` e apresenta uma chave pública RSA. A chave privada fica no runner e assina as chamadas OCI após a emissão do RPST. A policy IAM e o grant `USER` no workspace são verificações distintas: uma policy válida, sozinha, não autoriza o envio do notebook ao workspace.
+
+## Fluxo completo do laboratório
 
 ```mermaid
 sequenceDiagram
@@ -93,7 +102,7 @@ Para um repositório novo:
 
     source <(sed 's/\r$//' config/lab.env)
     git init --initial-branch "$GITHUB_BRANCH"
-    git add README.md .gitignore .gitattributes .github config scripts notebooks requirements.txt
+    git add README.md .gitignore .gitattributes .github config docs scripts notebooks requirements.txt
     git commit -m "Add AIDP RPST laboratory"
     gh repo create "$GITHUB_REPOSITORY" --private --source=. --remote=origin --push
 
