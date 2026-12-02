@@ -84,6 +84,9 @@ jobs:
           mkdir -p -m 700 "$HOME/.oci"
           [[ ! -e "$HOME/.oci/config" && ! -L "$HOME/.oci/config" ]] || { echo 'Profile OCI inesperado no runner.' >&2; exit 1; }
           ln -s "$OCI_CONFIG_FILE" "$HOME/.oci/config"
+          # A listagem registra no Audit o principal federado desta execucao.
+          aidp --auth security_token --profile RPST --region "$OCI_REGION" \
+            --instance-id "$OCI_AIDP_ID" workspace list >/dev/null
           notebook_file="$(realpath -e -- "$NOTEBOOK_FILE")"
           [[ "$notebook_file" == "$GITHUB_WORKSPACE"/* && "$notebook_file" == *.ipynb && -f "$notebook_file" ]] || { echo 'Informe um .ipynb versionado neste repositorio.' >&2; exit 1; }
           jq -e '.nbformat == 4 and (.cells | type == "array")' "$notebook_file" >/dev/null || { echo 'Notebook .ipynb invalido.' >&2; exit 1; }
@@ -91,11 +94,11 @@ jobs:
           [[ "$notebook_path" =~ ^[A-Za-z0-9_./-]+\.ipynb$ && "$notebook_path" != /* && "$notebook_path" != *..* && "$notebook_path" != *//* ]] || { echo 'Destino .ipynb invalido.' >&2; exit 1; }
           object_path="/Workspace/$notebook_path"
           aidp --auth security_token --profile RPST --region "$OCI_REGION" \
-            workspace-object create "$OCI_AIDP_ID" "$AIDP_WORKSPACE_KEY" \
+            --instance-id "$OCI_AIDP_ID" workspace-object create "$AIDP_WORKSPACE_KEY" \
             --path "$object_path" \
             --type NOTEBOOK --is-overwrite true --body "@$notebook_file" >/dev/null
           aidp --auth security_token --profile RPST --region "$OCI_REGION" \
-            workspace-object head "$OCI_AIDP_ID" "$AIDP_WORKSPACE_KEY" "$object_path" >/dev/null
+            --instance-id "$OCI_AIDP_ID" workspace-object head "$AIDP_WORKSPACE_KEY" "$object_path" >/dev/null
           echo "Notebook confirmado no AIDP: workspace=$AIDP_WORKSPACE_KEY path=$object_path"
 
       - name: Remover credenciais temporarias do RPST
