@@ -215,24 +215,34 @@ gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status
 Consulte os eventos Audit no intervalo da execução. O filtro exige a instância AIDP, o evento de listagem bem-sucedida e um único OCID federado. Se o evento ainda não apareceu, aguarde alguns minutos e repita a consulta; se houver mais de um OCID, não conceda acesso antes de identificar a execução correta.
 
 ```bash
-START=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json createdAt --jq .createdAt)
-END=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json updatedAt --jq .updatedAt)
-oci_admin audit event list --compartment-id "$OCI_COMPARTMENT_OCID" \
-  --start-time "$START" --end-time "$END" --all > .generated/aidp-audit.json
-FEDERATED_PRINCIPAL_OCID=$(jq -er --arg aidp "$OCI_AIDP_ID" '
-  [.data[] | select(.data."event-name" == "ListAiDataPlatformWorkspaces")
-   | select(.data.response.status == "200")
-   | select((.data.request.path // "") | contains($aidp))
-   | .data.identity."principal-id"] | unique
-  | if length == 1 then .[0] else error("Audit sem um principal federado unico") end
-' .generated/aidp-audit.json)
-[[ "$FEDERATED_PRINCIPAL_OCID" == ocid1.identityfederateddomainapp.* ]] || {
-  echo 'O Audit nao retornou um principal identityfederateddomainapp.' >&2; exit 1;
-}
-printf 'Principal federado: %s\n' "$FEDERATED_PRINCIPAL_OCID"
+if START=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json createdAt --jq .createdAt) &&
+   END=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json updatedAt --jq .updatedAt); then
+  if oci_admin audit event list --compartment-id "$OCI_COMPARTMENT_OCID" \
+       --start-time "$START" --end-time "$END" --all > .generated/aidp-audit.json; then
+    if FEDERATED_PRINCIPAL_OCID=$(jq -r --arg aidp "$OCI_AIDP_ID" '
+      [.data[] | select(.data."event-name" == "ListAiDataPlatformWorkspaces")
+       | select(.data.response.status == "200")
+       | select((.data.request.path // "") | contains($aidp))
+       | .data.identity."principal-id"] | unique
+      | if length == 1 then .[0] else "" end
+    ' .generated/aidp-audit.json); then
+      if [[ "$FEDERATED_PRINCIPAL_OCID" == ocid1.identityfederateddomainapp.* ]]; then
+        printf 'Principal federado: %s\n' "$FEDERATED_PRINCIPAL_OCID"
+      else
+        printf 'Audit sem um principal federado unico para esta execucao. Aguarde e consulte novamente.\n' >&2
+      fi
+    else
+      printf 'Nao foi possivel ler os eventos Audit; confira .generated/aidp-audit.json.\n' >&2
+    fi
+  else
+    printf 'A consulta Audit falhou; confira a sessao e as permissoes OCI.\n' >&2
+  fi
+else
+  printf 'Nao foi possivel consultar os horarios da execucao; confira RUN_ID e o acesso ao GitHub.\n' >&2
+fi
 ```
 
-Crie uma role exclusiva, associe o principal como membro do tipo `USER` e conceda `USER` à role no workspace. Guarde `.state/aidp-role.json` para a limpeza. Execute cada comando uma única vez e confirme o status HTTP antes de continuar.
+Somente continue quando o OCID federado aparecer na mensagem `Principal federado`. Crie uma role exclusiva, associe o principal como membro do tipo `USER` e conceda `USER` à role no workspace. Guarde `.state/aidp-role.json` para a limpeza. Execute cada comando uma única vez e confirme o status HTTP antes de continuar.
 
 ```bash
 umask 077
@@ -322,12 +332,17 @@ Use a mesma pasta do `apply`, com `.state/` e `.generated/` preservados. Reexecu
 source <(sed 's/\r$//' config/lab.env)
 AIDP_BASE="https://aidp.${OCI_REGION}.oci.oraclecloud.com/20260430/aiDataPlatforms/${OCI_AIDP_ID}"
 NOTEBOOK_PATH='Shared/oidc-rpst-lab-RUN_ID-ATTEMPT.ipynb'
-[[ "$NOTEBOOK_PATH" =~ ^Shared/oidc-rpst-lab-[0-9]+-[0-9]+\.ipynb$ ]] || {
-  echo 'Substitua RUN_ID e ATTEMPT pelo nome exato do notebook.' >&2; exit 1;
-}
-oci_admin raw-request --http-method DELETE \
-  --target-uri "$AIDP_BASE/workspaces/$AIDP_WORKSPACE_KEY/notebook/api/contents/$NOTEBOOK_PATH" \
-  | jq -e '(.status | startswith("200") or startswith("204"))' >/dev/null
+if [[ "$NOTEBOOK_PATH" =~ ^Shared/oidc-rpst-lab-[0-9]+-[0-9]+\.ipynb$ ]]; then
+  if oci_admin raw-request --http-method DELETE \
+       --target-uri "$AIDP_BASE/workspaces/$AIDP_WORKSPACE_KEY/notebook/api/contents/$NOTEBOOK_PATH" \
+       | jq -e '(.status | startswith("200") or startswith("204"))' >/dev/null; then
+    printf 'Notebook removido: %s\n' "$NOTEBOOK_PATH"
+  else
+    printf 'Falha ao remover o notebook; confira o caminho e a permissao.\n' >&2
+  fi
+else
+  printf 'Substitua RUN_ID e ATTEMPT pelo nome exato do notebook. Nenhuma remocao foi solicitada.\n' >&2
+fi
 ```
 
 Se criou a role e o grant por este roteiro, revogue somente o `USER` dessa role, remova o membro e exclua a role. Confira a `ROLE_KEY` no estado local antes de executar. Não use uma role compartilhada.
