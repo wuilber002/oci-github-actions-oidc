@@ -197,12 +197,19 @@ oci_admin() {
 }
 ```
 
-Dispare o workflow uma vez. Sem o grant, o envio do notebook pode terminar em `403 NotAllowed`; nessa etapa, isso serve para obter o principal observado pelo AIDP. Confirme no log que a troca por RPST e a listagem de workspaces ocorreram antes do `403`.
+**Passo 1 — disparar e identificar a execução.** Dispare o workflow e consulte as execuções recentes. Copie o campo `id` da execução que acabou de ser criada, conferindo o horário em `createdAt`. Esse é o **ID da execução (run)**, não o ID do job `validate-aidp`.
 
 ```bash
 gh workflow run oci-aidp-rpst.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_BRANCH"
-gh run list --repo "$GITHUB_REPOSITORY" --workflow oci-aidp-rpst.yml --limit 1
-RUN_ID=ID_EXIBIDO_PELO_COMANDO_ANTERIOR
+gh run list --repo "$GITHUB_REPOSITORY" --workflow oci-aidp-rpst.yml \
+  --branch "$GITHUB_BRANCH" --event workflow_dispatch --limit 5 \
+  --json databaseId,createdAt,status --jq '.[] | {id:.databaseId,createdAt,status}'
+```
+
+**Passo 2 — acompanhar a execução.** Substitua o número de exemplo pelo `id` do passo 1. Sem o grant, o envio do notebook pode terminar em `403 NotAllowed`; nessa etapa, isso serve para obter o principal observado pelo AIDP. Confirme no log que a troca por RPST e a listagem de workspaces ocorreram antes do `403`.
+
+```bash
+RUN_ID=123456789
 gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status
 ```
 
@@ -263,11 +270,22 @@ O `USER` do workspace permite criar arquivos na pasta Shared. O grant vale somen
 
 ## Executar novamente e validar
 
-    source <(sed 's/\r$//' config/lab.env)
-    gh workflow run oci-aidp-rpst.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_BRANCH"
-    gh run list --repo "$GITHUB_REPOSITORY" --workflow oci-aidp-rpst.yml --limit 1
-    RUN_ID=ID_EXIBIDO_PELO_COMANDO_ANTERIOR
-    gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status
+Repita os dois passos acima: dispare o workflow, identifique o `id` da nova execução e acompanhe-a. Agora ela deve terminar com sucesso.
+
+```bash
+source <(sed 's/\r$//' config/lab.env)
+gh workflow run oci-aidp-rpst.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_BRANCH"
+gh run list --repo "$GITHUB_REPOSITORY" --workflow oci-aidp-rpst.yml \
+  --branch "$GITHUB_BRANCH" --event workflow_dispatch --limit 5 \
+  --json databaseId,createdAt,status --jq '.[] | {id:.databaseId,createdAt,status}'
+```
+
+Use o `id` desta **nova** execução:
+
+```bash
+RUN_ID=123456789
+gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status
+```
 
 Para reutilizar o mesmo workflow em outro workspace ou com outro notebook versionado no repositório:
 
