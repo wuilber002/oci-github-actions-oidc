@@ -106,30 +106,40 @@ Preencha `AIDP_WORKSPACE_KEY` com a chave de um workspace existente. Ela é o va
 
 Se a tenancy já atingiu o limite de policies, informe em `OCI_EXISTING_POLICY_OCID` o OCID de uma policy existente no mesmo compartment do AIDP. O laboratório preserva as statements existentes, inclui somente a statement restrita ao seu repositório e a remove durante a limpeza. Não informe uma policy compartilhada sem autorização do respectivo proprietário.
 
-## Criar ou atualizar o repositório de teste
+## Publicar o lab no repositório de teste
 
-Para um repositório novo:
+Escolha **uma** das opções abaixo. Em `config/lab.env`, `GITHUB_REPOSITORY` deve conter `dono/nome` do repositório que receberá o lab, e `GITHUB_BRANCH` deve ser a branch onde o workflow será publicado. Não use o repositório público do catálogo como destino.
 
-    source <(sed 's/\r$//' config/lab.env)
-    git init --initial-branch "$GITHUB_BRANCH"
-    git add README.md .gitignore .gitattributes .github config docs scripts notebooks requirements.txt
-    git commit -m "Add AIDP RPST laboratory"
-    gh repo create "$GITHUB_REPOSITORY" --private --source=. --remote=origin --push
+### Opção A: criar um repositório novo
 
-Para um repositório existente, clone-o ao lado da pasta de trabalho (ou use um clone local limpo). O destino deve ser a raiz do clone e não pode conter alterações locais:
+Na pasta `oci-rpst-aidp-lab`, inicialize o Git, registre somente os arquivos do lab e crie o repositório no GitHub com o GitHub CLI. O `--push` envia o commit para a branch configurada.
 
-    source <(sed 's/\r$//' config/lab.env)
-    gh repo clone "$GITHUB_REPOSITORY" ../oci-rpst-aidp-target
-    git -C ../oci-rpst-aidp-target switch "$GITHUB_BRANCH"
-    bash scripts/copy-to-repo.sh ../oci-rpst-aidp-target
+```bash
+source <(sed 's/\r$//' config/lab.env)
+git init --initial-branch "$GITHUB_BRANCH"
+git add README.md .gitignore .gitattributes .github config docs scripts notebooks requirements.txt
+git commit -m "Add AIDP RPST laboratory"
+gh repo create "$GITHUB_REPOSITORY" --private --source=. --remote=origin --push
+```
 
-Continue na pasta de destino e publique os arquivos copiados antes do `apply`:
+Continue nesta mesma pasta para o `plan`, `apply`, testes e limpeza.
 
-    cd ../oci-rpst-aidp-target
-    source <(sed 's/\r$//' config/lab.env)
-    git add OCI-AIDP-RPST-LAB.md .gitignore .gitattributes .github config docs scripts notebooks requirements.txt
-    git commit -m "Add AIDP RPST laboratory"
-    git push origin "$GITHUB_BRANCH"
+### Opção B: usar um repositório existente
+
+Ainda na pasta `oci-rpst-aidp-lab`, clone o repositório de teste ao lado dela. `copy-to-repo.sh` copia somente os arquivos necessários para a raiz desse clone e preserva o README e o histórico que ele já tem. O destino precisa estar sem alterações locais e ainda não deve conter os arquivos do lab.
+
+```bash
+source <(sed 's/\r$//' config/lab.env)
+gh repo clone "$GITHUB_REPOSITORY" ../oci-rpst-aidp-target
+git -C ../oci-rpst-aidp-target switch "$GITHUB_BRANCH"
+bash scripts/copy-to-repo.sh ../oci-rpst-aidp-target
+cd ../oci-rpst-aidp-target
+git add OCI-AIDP-RPST-LAB.md .gitignore .gitattributes .github config docs scripts notebooks requirements.txt
+git commit -m "Add AIDP RPST laboratory"
+git push origin "$GITHUB_BRANCH"
+```
+
+Continue **no clone de destino** para o `plan`, `apply`, testes e limpeza. Se o repositório já contém o lab, não execute a cópia novamente: compare os arquivos e preserve `config/lab.env`, `.generated/` e `.state/` da implantação existente.
 
 Com o repositório já publicado, ative o subject OIDC imutável uma vez no GitHub:
 
