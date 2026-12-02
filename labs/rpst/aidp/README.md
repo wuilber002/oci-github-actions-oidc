@@ -44,7 +44,7 @@ sequenceDiagram
 
     Job->>OIDC: Solicita JWT OIDC com audience configurada
     OIDC-->>Job: JWT assinado com claims do workflow
-    Job->>Job: Gera par RSA efêmero; mantém chave privada no runner
+    Job->>Job: Gera par RSA efêmero e mantém chave privada no runner
     Job->>Domain: Envia JWT, chave pública, client_id/secret e pedido de RPST
     Domain->>OIDC: Consulta chaves públicas JWKS do GitHub
     Domain->>Domain: Valida JWT, claims, trust e aplicativo
