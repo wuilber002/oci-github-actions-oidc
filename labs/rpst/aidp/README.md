@@ -77,6 +77,7 @@ A chave privada RSA não participa da solicitação do JWT ao GitHub nem é envi
 - Repositório GitHub de teste, GitHub CLI, OCI CLI, jq, git e sha256sum no Linux/WSL.
 - Perfil administrativo OCI autorizado a criar aplicativo, trust e policy ou atualizar uma policy compartilhada explicitamente informada.
 - Instância AIDP existente no compartment. Este laboratório não cria instância, workspace ou dados.
+- Acesso administrativo ao RBAC da instância e do workspace AIDP para criar uma role e conceder `USER`.
 - Subject OIDC padrão e imutável do GitHub.
 
 ## Configuração
@@ -89,12 +90,6 @@ Preencha OCI_AIDP_ID com o OCID da instância AIDP. Os exemplos usam sa-saopaulo
 Preencha `AIDP_WORKSPACE_KEY` com a chave de um workspace existente. Ela é o valor padrão do workflow e pode ser substituída ao disparar cada execução. O teste padrão envia `notebooks/hello.ipynb` para `/Workspace/Shared/oidc-rpst-lab-RUN_ID-ATTEMPT.ipynb` nesse workspace.
 
 Se a tenancy já atingiu o limite de policies, informe em `OCI_EXISTING_POLICY_OCID` o OCID de uma policy existente no mesmo compartment do AIDP. O laboratório preserva as statements existentes, inclui somente a statement restrita ao seu repositório e a remove durante a limpeza. Não informe uma policy compartilhada sem autorização do respectivo proprietário.
-
-Ative o subject OIDC imutável uma vez no repositório de teste:
-
-    source <(sed 's/\r$//' config/lab.env)
-    gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/oidc/customization/sub" \
-      --input - <<< '{"use_default":true,"use_immutable_subject":true}'
 
 ## Criar ou atualizar o repositório de teste
 
@@ -110,7 +105,19 @@ Para um repositório existente, execute a partir deste lab:
 
     bash scripts/copy-to-repo.sh /caminho/para/o/clone
 
-Continue na pasta de destino.
+Continue na pasta de destino e publique os arquivos copiados antes do `apply`:
+
+    cd /caminho/para/o/clone
+    source <(sed 's/\r$//' config/lab.env)
+    git add OCI-AIDP-RPST-LAB.md .gitignore .gitattributes .github config docs scripts notebooks requirements.txt
+    git commit -m "Add AIDP RPST laboratory"
+    git push origin "$GITHUB_BRANCH"
+
+Com o repositório já publicado, ative o subject OIDC imutável uma vez no GitHub:
+
+    source <(sed 's/\r$//' config/lab.env)
+    gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/oidc/customization/sub" \
+      --input - <<< '{"use_default":true,"use_immutable_subject":true}'
 
 ## Criar a integração
 
@@ -123,11 +130,99 @@ Autentique o OCI CLI com o profile administrativo indicado no arquivo local e ex
 
 O apply cria aplicativo OAuth e Identity Propagation Trust. Por padrão, também cria uma policy limitada ao compartment AIDP e às claims do repositório e workflow. Se `OCI_EXISTING_POLICY_OCID` estiver preenchido, adiciona somente essa statement à policy informada, com controle de concorrência, sem substituir as statements existentes. Também cadastra as variáveis e o secret no repositório de teste.
 
-## Executar
+Se estiver repetindo o lab no mesmo repositório, o `cleanup.sh` anterior deixou o workflow desabilitado. Habilite-o após o `apply`:
+
+    source <(sed 's/\r$//' config/lab.env)
+    gh workflow enable oci-aidp-rpst.yml --repo "$GITHUB_REPOSITORY"
+
+## Autorizar a identidade federada no workspace
+
+O `apply` configura a troca OIDC → RPST e a policy IAM. O AIDP exige também uma permissão no workspace. Como o OCID da identidade federada é observado depois da primeira chamada, faça uma execução inicial, identifique esse OCID no Audit e conceda `USER` a uma role exclusiva do laboratório. **Não reutilize o OCID de um teste anterior:** ao recriar a integração, confirme a identidade emitida nesta execução.
+
+Na pasta do repositório de teste, defina a função que usa o profile administrativo local, isolando as variáveis `OCI_CLI_*` que possam estar ativas no terminal:
+
+```bash
+source <(sed 's/\r$//' config/lab.env)
+oci_admin() {
+  env -u OCI_CLI_USER -u OCI_CLI_FINGERPRINT -u OCI_CLI_TENANCY \
+      -u OCI_CLI_REGION -u OCI_CLI_KEY_FILE -u OCI_CLI_SECURITY_TOKEN_FILE \
+      -u OCI_CLI_CONFIG_FILE -u OCI_CLI_PROFILE -u OCI_CLI_AUTH \
+    oci --config-file "$HOME/.oci/config" --profile "$OCI_ADMIN_PROFILE" \
+        --auth "$OCI_ADMIN_AUTH" --region "$OCI_REGION" "$@"
+}
+```
+
+Dispare o workflow uma vez. Sem o grant, o envio do notebook pode terminar em `403 NotAllowed`; nessa etapa, isso serve para obter o principal observado pelo AIDP. Confirme no log que a troca por RPST e a listagem de workspaces ocorreram antes do `403`.
+
+```bash
+gh workflow run oci-aidp-rpst.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_BRANCH"
+gh run list --repo "$GITHUB_REPOSITORY" --workflow oci-aidp-rpst.yml --limit 1
+RUN_ID=ID_EXIBIDO_PELO_COMANDO_ANTERIOR
+gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status
+```
+
+Consulte os eventos Audit no intervalo da execução. O filtro exige a instância AIDP, o evento de listagem bem-sucedida e um único OCID federado. Se o evento ainda não apareceu, aguarde alguns minutos e repita a consulta; se houver mais de um OCID, não conceda acesso antes de identificar a execução correta.
+
+```bash
+START=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json createdAt --jq .createdAt)
+END=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json updatedAt --jq .updatedAt)
+oci_admin audit event list --compartment-id "$OCI_COMPARTMENT_OCID" \
+  --start-time "$START" --end-time "$END" --all > .generated/aidp-audit.json
+FEDERATED_PRINCIPAL_OCID=$(jq -er --arg aidp "$OCI_AIDP_ID" '
+  [.data[] | select(.data."event-name" == "ListAiDataPlatformWorkspaces")
+   | select(.data.response.status == "200")
+   | select((.data.request.path // "") | contains($aidp))
+   | .data.identity."principal-id"] | unique
+  | if length == 1 then .[0] else error("Audit sem um principal federado unico") end
+' .generated/aidp-audit.json)
+[[ "$FEDERATED_PRINCIPAL_OCID" == ocid1.identityfederateddomainapp.* ]] || {
+  echo 'O Audit nao retornou um principal identityfederateddomainapp.' >&2; exit 1;
+}
+printf 'Principal federado: %s\n' "$FEDERATED_PRINCIPAL_OCID"
+```
+
+Crie uma role exclusiva, associe o principal como membro do tipo `USER` e conceda `USER` à role no workspace. Guarde `.state/aidp-role.json` para a limpeza. Execute cada comando uma única vez e confirme o status HTTP antes de continuar.
+
+```bash
+umask 077
+AIDP_BASE="https://aidp.${OCI_REGION}.oci.oraclecloud.com/20260430/aiDataPlatforms/${OCI_AIDP_ID}"
+ROLE_NAME="github_rpst_aidp_$(date -u +%Y%m%d_%H%M%S)"
+jq -n --arg name "$ROLE_NAME" \
+  '{displayName:$name,description:"Role temporaria do laboratorio RPST AIDP"}' \
+  > .generated/aidp-role-create.json
+oci_admin raw-request --http-method POST --target-uri "$AIDP_BASE/roles" \
+  --request-headers '{"Content-Type":"application/json"}' \
+  --request-body file://.generated/aidp-role-create.json > .state/aidp-role.json
+jq -e '.status | startswith("200")' .state/aidp-role.json >/dev/null
+ROLE_KEY=$(jq -er '.data.key' .state/aidp-role.json)
+
+jq -n --arg principal "$FEDERATED_PRINCIPAL_OCID" \
+  '{assignees:[{type:"USER",target:$principal}]}' > .generated/aidp-role-member.json
+oci_admin raw-request --http-method POST \
+  --target-uri "$AIDP_BASE/roles/$ROLE_KEY/actions/addMember" \
+  --request-headers '{"Content-Type":"application/json"}' \
+  --request-body file://.generated/aidp-role-member.json \
+  | jq -e '.status | startswith("200")' >/dev/null
+
+jq -n --arg role "$ROLE_KEY" \
+  '{assignWorkspacePermissionDetails:{assignees:{type:"ROLE",targets:[$role]},permissions:["USER"]}}' \
+  > .generated/aidp-workspace-grant.json
+oci_admin raw-request --http-method POST \
+  --target-uri "$AIDP_BASE/workspaces/$AIDP_WORKSPACE_KEY/actions/managePermission" \
+  --request-headers '{"Content-Type":"application/json"}' \
+  --request-body file://.generated/aidp-workspace-grant.json \
+  | jq -e '.status | startswith("200")' >/dev/null
+```
+
+O `USER` do workspace permite criar arquivos na pasta Shared. O grant vale somente para `AIDP_WORKSPACE_KEY`; para testar outro workspace, conceda a permissão nele também. A role e o grant são recursos do AIDP e precisam ser removidos separadamente da configuração OCI. [API de roles](https://docs.oracle.com/en/cloud/paas/ai-data-platform/aiwap/api-role.html) e [permissões do workspace](https://docs.oracle.com/en/cloud/paas/ai-data-platform/aiwap/op-aidataplatforms-aidataplatformid-workspaces-workspacekey-actions-managepermission-post.html).
+
+## Executar novamente e validar
 
     source <(sed 's/\r$//' config/lab.env)
     gh workflow run oci-aidp-rpst.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_BRANCH"
     gh run list --repo "$GITHUB_REPOSITORY" --workflow oci-aidp-rpst.yml --limit 1
+    RUN_ID=ID_EXIBIDO_PELO_COMANDO_ANTERIOR
+    gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status
 
 Para reutilizar o mesmo workflow em outro workspace ou com outro notebook versionado no repositório:
 
@@ -159,13 +254,54 @@ O RPST é válido por 20 minutos. Gere outro em cada job ou se a execução exce
 
 ## Limpar
 
-    bash scripts/cleanup.sh plan
-    bash scripts/cleanup.sh apply
+Use a mesma pasta do `apply`, com `.state/` e `.generated/` preservados. Reexecute a definição de `oci_admin` da seção anterior se abriu outro terminal. Remova cada notebook criado no teste pelo caminho exato exibido no log; repita o comando para cada execução. O exemplo abaixo aceita somente o nome gerado pelo workflow padrão:
 
-A limpeza remove apenas aplicativo, trust, variáveis/secrets e workflow criados pelo lab. Quando o lab cria uma policy dedicada, ela também é removida. Quando reutiliza uma policy existente, a limpeza remove somente a statement específica do lab e preserva a policy e suas demais statements. A instância AIDP, seus workspaces, dados, compartment, domínio e repositório são preservados. O notebook enviado fica no workspace até ser removido pelo operador; seu caminho aparece no log do job. Para excluí-lo, use esse caminho exato:
+```bash
+source <(sed 's/\r$//' config/lab.env)
+AIDP_BASE="https://aidp.${OCI_REGION}.oci.oraclecloud.com/20260430/aiDataPlatforms/${OCI_AIDP_ID}"
+NOTEBOOK_PATH='Shared/oidc-rpst-lab-RUN_ID-ATTEMPT.ipynb'
+[[ "$NOTEBOOK_PATH" =~ ^Shared/oidc-rpst-lab-[0-9]+-[0-9]+\.ipynb$ ]] || {
+  echo 'Substitua RUN_ID e ATTEMPT pelo nome exato do notebook.' >&2; exit 1;
+}
+oci_admin raw-request --http-method DELETE \
+  --target-uri "$AIDP_BASE/workspaces/$AIDP_WORKSPACE_KEY/notebook/api/contents/$NOTEBOOK_PATH" \
+  | jq -e '(.status | startswith("200") or startswith("204"))' >/dev/null
+```
 
-    aidp --auth security_token --profile "$OCI_ADMIN_PROFILE" --region "$OCI_REGION" \
-      workspace-object delete "$OCI_AIDP_ID" "$AIDP_WORKSPACE_KEY" /Workspace/Shared/CAMINHO_DO_NOTEBOOK.ipynb
+Se criou a role e o grant por este roteiro, revogue somente o `USER` dessa role, remova o membro e exclua a role. Confira a `ROLE_KEY` no estado local antes de executar. Não use uma role compartilhada.
+
+```bash
+source <(sed 's/\r$//' config/lab.env)
+AIDP_BASE="https://aidp.${OCI_REGION}.oci.oraclecloud.com/20260430/aiDataPlatforms/${OCI_AIDP_ID}"
+ROLE_KEY=$(jq -er '.data.key' .state/aidp-role.json)
+FEDERATED_PRINCIPAL_OCID=$(jq -er '.assignees[0].target' .generated/aidp-role-member.json)
+printf 'Remover role %s do principal %s\n' "$ROLE_KEY" "$FEDERATED_PRINCIPAL_OCID"
+jq -n --arg role "$ROLE_KEY" \
+  '{revokeWorkspacePermissionDetails:{assignees:{type:"ROLE",targets:[$role]},permissions:["USER"]}}' \
+  > .generated/aidp-workspace-revoke.json
+oci_admin raw-request --http-method POST \
+  --target-uri "$AIDP_BASE/workspaces/$AIDP_WORKSPACE_KEY/actions/managePermission" \
+  --request-headers '{"Content-Type":"application/json"}' \
+  --request-body file://.generated/aidp-workspace-revoke.json \
+  | jq -e '.status | startswith("200")' >/dev/null
+
+oci_admin raw-request --http-method POST \
+  --target-uri "$AIDP_BASE/roles/$ROLE_KEY/actions/removeMember" \
+  --request-headers '{"Content-Type":"application/json"}' \
+  --request-body file://.generated/aidp-role-member.json \
+  | jq -e '.status | startswith("200")' >/dev/null
+oci_admin raw-request --http-method DELETE --target-uri "$AIDP_BASE/roles/$ROLE_KEY" \
+  | jq -e '(.status | startswith("200") or startswith("204"))' >/dev/null
+```
+
+Por fim, remova a integração OCI e as variáveis/secrets do GitHub:
+
+```bash
+bash scripts/cleanup.sh plan
+bash scripts/cleanup.sh apply
+```
+
+Quando o lab cria uma policy dedicada, a limpeza a remove. Quando reutiliza uma policy existente, remove somente a statement do lab. A instância AIDP, o workspace, o cluster, o compartment, o domínio e o repositório são preservados. Se alguma chamada falhar, consulte o recurso antes de repetir a etapa; não apague `.state/` para tentar novamente.
 
 ## Referências
 
