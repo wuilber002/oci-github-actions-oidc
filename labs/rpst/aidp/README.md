@@ -197,13 +197,13 @@ oci_admin() {
 }
 ```
 
-**Passo 1 — disparar e identificar a execução.** Dispare o workflow e consulte as execuções recentes. Copie o campo `id` da execução que acabou de ser criada, conferindo o horário em `createdAt`. Esse é o **ID da execução (run)**, não o ID do job `validate-aidp`.
+**Passo 1 — disparar e identificar a execução.** Dispare o workflow e consulte o ID da execução mais recente. O segundo comando imprime somente esse número, sem abrir um paginador. Se a nova execução ainda não aparecer, aguarde alguns segundos e repita o segundo comando. Esse é o **ID da execução (run)**, não o ID do job `validate-aidp`.
 
 ```bash
 gh workflow run oci-aidp-rpst.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_BRANCH"
-gh run list --repo "$GITHUB_REPOSITORY" --workflow oci-aidp-rpst.yml \
-  --branch "$GITHUB_BRANCH" --event workflow_dispatch --limit 5 \
-  --json databaseId,createdAt,status --jq '.[] | {id:.databaseId,createdAt,status}'
+GH_PAGER=cat gh run list --repo "$GITHUB_REPOSITORY" --workflow oci-aidp-rpst.yml \
+  --branch "$GITHUB_BRANCH" --event workflow_dispatch --limit 1 \
+  --json databaseId --jq '.[0].databaseId'
 ```
 
 **Passo 2 — acompanhar a execução.** Substitua o número de exemplo pelo `id` do passo 1. Sem o grant, o envio do notebook pode terminar em `403 NotAllowed`; nessa etapa, isso serve para obter o principal observado pelo AIDP. Confirme no log que a troca por RPST e a listagem de workspaces ocorreram antes do `403`.
@@ -275,9 +275,9 @@ Repita os dois passos acima: dispare o workflow, identifique o `id` da nova exec
 ```bash
 source <(sed 's/\r$//' config/lab.env)
 gh workflow run oci-aidp-rpst.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_BRANCH"
-gh run list --repo "$GITHUB_REPOSITORY" --workflow oci-aidp-rpst.yml \
-  --branch "$GITHUB_BRANCH" --event workflow_dispatch --limit 5 \
-  --json databaseId,createdAt,status --jq '.[] | {id:.databaseId,createdAt,status}'
+GH_PAGER=cat gh run list --repo "$GITHUB_REPOSITORY" --workflow oci-aidp-rpst.yml \
+  --branch "$GITHUB_BRANCH" --event workflow_dispatch --limit 1 \
+  --json databaseId --jq '.[0].databaseId'
 ```
 
 Use o `id` desta **nova** execução:
