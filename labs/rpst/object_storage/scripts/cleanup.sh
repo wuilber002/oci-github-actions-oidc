@@ -31,7 +31,9 @@ APP_ID=$(jq -r '.app_id // empty' "$STATE")
 TRUST_ID=$(jq -r '.trust_id // empty' "$STATE")
 POLICY_ID=$(jq -r '.policy_id // empty' "$STATE")
 GITHUB_CONFIGURED=$(jq -r '.github_configuration_started // false' "$STATE")
-oci_admin() { command oci --profile "$OCI_ADMIN_PROFILE" --auth "$OCI_ADMIN_AUTH" --output json "$@"; }
+oci_admin() {
+  env -u OCI_CLI_USER -u OCI_CLI_FINGERPRINT -u OCI_CLI_TENANCY     -u OCI_CLI_REGION -u OCI_CLI_KEY_FILE -u OCI_CLI_SECURITY_TOKEN_FILE     -u OCI_CLI_CONFIG_FILE -u OCI_CLI_PROFILE -u OCI_CLI_AUTH     oci --profile "$OCI_ADMIN_PROFILE" --auth "$OCI_ADMIN_AUTH" --output json "$@"
+}
 done_step() { [[ -f "$PROGRESS" ]] && jq -e --arg key "$1" '.[$key] == true' "$PROGRESS" >/dev/null; }
 mark_step() {
   jq --arg key "$1" '.[$key] = true' "$PROGRESS" > .state/cleanup.tmp

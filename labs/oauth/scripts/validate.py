@@ -13,6 +13,55 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+SENSITIVE_VALUES = set()
+
+
+def safe_oauth_error(error):
+    # Only error fields are shown. Never dump the response, headers or tokens.
+    import re
+    def clean(value):
+        text = str(value)
+        secrets = set(SENSITIVE_VALUES)
+        for name in ('OCI_CLIENT_SECRET', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN'):
+            value = os.environ.get(name)
+            if value:
+                secrets.update((value, urllib.parse.quote_plus(value)))
+        for value in sorted(secrets, key=len, reverse=True):
+            if value:
+                text = text.replace(value, '[redigido]')
+        text = re.sub(r'(?i)\b(?:Basic|Bearer)\s+[A-Za-z0-9_+/=.-]+', '[autorizacao redigida]', text)
+        text = re.sub(r'\b[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b', '[JWT redigido]', text)
+        text = re.sub(r'''(?i)(["']?(?:client[_-]?secret|access[_-]?token|refresh[_-]?token|subject[_-]?token|password)["']?\s*[:=]\s*)["']?[^\s,;]+''', r'\1[redigido]', text)
+        text = re.sub(r'[\x00-\x1f\x7f]', ' ', text)
+        return text[:700]
+    lines = []
+    code = ''
+    try:
+        body = json.loads(error.read(16384))
+    except Exception:
+        body = None
+    if isinstance(body, dict):
+        if isinstance(body.get('error'), str):
+            code = body['error']
+            lines.append('Codigo OAuth: ' + clean(code))
+        if isinstance(body.get('error_description'), str):
+            lines.append('Descricao OAuth: ' + clean(body['error_description']))
+    headers = error.headers or {}
+    request_id = headers.get('opc-request-id')
+    if isinstance(request_id, str) and re.fullmatch(r'[A-Za-z0-9_./:-]{1,300}', request_id):
+        lines.append('Request ID: ' + request_id)
+    hints = {
+        'invalid_client': 'Confira Client ID, Client Secret e app ativo no dominio selecionado; esse codigo indica falha na autenticacao do aplicativo.',
+        'invalid_grant': 'Confira issuer, assinatura, validade do JWT, audience e regra de impersonacao da trust.',
+        'invalid_scope': 'Confira OCI_SCOPE e os privilegios concedidos ao principal de destino.',
+        'unauthorized_client': 'Confira se o aplicativo esta autorizado para essa troca e listado em oauthClients da trust.',
+        'invalid_request': 'Confira os parametros exigidos pela troca de token.',
+    }
+    if code in hints:
+        lines.append('Como corrigir: ' + hints[code])
+    return '\n'.join(lines) if lines else 'A resposta nao contem campos OAuth reconhecidos; corpo bruto omitido.'
+
+
 def request(opener, req, stage, expect_rejection=False):
     try:
         with opener.open(req, timeout=45) as response:
@@ -21,7 +70,7 @@ def request(opener, req, stage, expect_rejection=False):
         if expect_rejection and error.code in (400, 401, 403):
             print(f'Teste negativo aprovado: {stage} rejeitado com HTTP {error.code}.')
             return None
-        sys.exit(f'{stage}: HTTP {error.code}. Confira app, trust, scope e permissoes. Corpo omitido.')
+        sys.exit(f'{stage}: HTTP {error.code}.\n' + safe_oauth_error(error))
     except Exception:
         sys.exit(f'{stage}: falha de conexao ou resposta invalida. Detalhes omitidos.')
     if expect_rejection:
@@ -58,12 +107,28 @@ def main():
         'Authorization': 'Bearer ' + os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}), 'Solicitacao OIDC').get('value')
     if not isinstance(jwt, str) or not jwt:
         sys.exit('GitHub nao retornou JWT.')
+    SENSITIVE_VALUES.add(jwt)
     print('::add-mask::' + jwt, flush=True)
     print('OIDC do GitHub obtido.')
+    # The JWT itself remains masked. `sub` is a public routing claim and is
+    # printed solely to diagnose the trust rule that maps it to a service user.
+    try:
+        payload_part = jwt.split('.')[1]
+        payload_part += '=' * (-len(payload_part) % 4)
+        oidc_claims = json.loads(base64.urlsafe_b64decode(payload_part.encode()))
+        subject = oidc_claims.get('sub')
+        if isinstance(subject, str) and subject and '\n' not in subject and '\r' not in subject:
+            print('GitHub OIDC sub: ' + subject[:500])
+        else:
+            print('GitHub OIDC sub indisponivel para diagnostico.')
+    except Exception:
+        print('GitHub OIDC sub indisponivel para diagnostico.')
     # RFC 6749 section 2.3.1: encode components BEFORE composing HTTP Basic.
     secret = os.environ['OCI_CLIENT_SECRET'] if case != 'bad-secret' else 'intentionally-invalid-lab-secret'
     credentials = ':'.join(urllib.parse.quote_plus(x) for x in (os.environ['OCI_CLIENT_ID'], secret))
     basic = base64.b64encode(credentials.encode()).decode()
+    SENSITIVE_VALUES.add(basic)
+    SENSITIVE_VALUES.add(credentials)
     print('::add-mask::' + basic, flush=True)
     payload = {'grant_type': 'urn:ietf:params:oauth:grant-type:token-exchange',
         'subject_token_type': 'jwt', 'subject_token': jwt}
@@ -84,6 +149,7 @@ def main():
     token = result.get('access_token' if kind == 'oauth' else 'token')
     if not isinstance(token, str) or not token:
         sys.exit('Resposta nao contem o tipo de token esperado.')
+    SENSITIVE_VALUES.add(token)
     print('::add-mask::' + token, flush=True)
     if kind == 'oauth':
         print('Troca JWT por OAuth Access Token concluida.')

@@ -6,7 +6,7 @@ O fluxo usa `client_id` e `client_secret` de um aplicativo OAuth. O segredo fica
 
 Comece **na pasta copiada do laboratório**. Na etapa de preparar o repositório, escolha entre criar um novo ou usar um existente. A partir daí, execute os comandos na raiz do repositório de destino. A pasta `.github/workflows/` precisa ficar nessa raiz para que o GitHub reconheça o workflow.
 
-Veja o [fluxo de autenticação em três etapas no README principal](https://github.com/wuilber002/oci-github-actions-oidc-rpst#fluxos-de-autenticação).
+Veja o [fluxo de autenticação em três etapas no README principal](https://github.com/wuilber002/oci-github-actions-oidc#fluxos-de-autenticação).
 
 ## Pré requisitos
 
@@ -48,9 +48,26 @@ Substitua os exemplos nestes campos:
 | `OCI_NAMESPACE` | Namespace de Object Storage da tenancy. |
 | `OCI_BUCKET` | Nome do bucket privado existente. |
 
-Os nomes do app, da trust e da policy podem ser mantidos. O script descobre a tenancy, a home region do IAM, o OCID do domínio e o ID do repositório. Se o domínio estiver em outro compartment, informe `OCI_DOMAIN_COMPARTMENT_OCID`; também é possível informar diretamente `OCI_DOMAIN_OCID`.
+Os nomes do app, da trust e da policy podem ser mantidos. O script descobre a tenancy, a home region do IAM, o OCID do domínio, o ID do repositório e o prefixo do subject OIDC imutável do GitHub. A trust usa o `sub` exato com IDs do dono e do repositório. Repositórios com subject clássico ou personalizado são interrompidos antes de criar recursos. Se o domínio estiver em outro compartment, informe `OCI_DOMAIN_COMPARTMENT_OCID`; também é possível informar diretamente `OCI_DOMAIN_OCID`.
 
 Mantenha os dados reais somente em `config/lab.env`. Não preencha nem publique `lab.env.example` com dados do ambiente. O script aceita arquivos com quebras de linha Linux ou Windows e bloqueia os valores fictícios.
+
+## Configurar subject OIDC imutável
+
+Este laboratório exige o subject OIDC padrão do GitHub com IDs imutáveis. Ele não aceita o formato clássico baseado apenas em nomes nem um subject personalizado. Execute uma vez no repositório de destino:
+
+``{{T}bash
+gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/oidc/customization/sub" \
+  --input - <<< '{"use_default":true,"use_immutable_subject":true}'
+``{{T}
+
+Confirme antes de continuar:
+
+``{{T}bash
+gh api "repos/$GITHUB_REPOSITORY/actions/oidc/customization/sub"
+``{{T}
+
+O resultado deve conter `"use_default": true`, `"use_immutable_subject": true` e um `sub_claim_prefix` semelhante a `repo:owner@123/repository@456`. Essa configuração está disponível no GitHub.com; GitHub Enterprise Server não oferece subject imutável.
 
 Valide os formatos antes de autenticar ou criar recursos:
 
@@ -171,7 +188,7 @@ cat .generated/policy.txt
 
 O `plan` consulta OCI e GitHub e gera arquivos locais. Não cria recursos nem configura secrets. O marcador em `oauthClients` será substituído pelo Client ID no `apply`.
 
-A trust exige audience, repositório, ID do repositório, branch e caminho do workflow exatos. A policy permite apenas listar objetos do bucket informado, condicionada ao domínio e às claims propagadas. A policy é criada na home region do IAM, que pode diferir da região do bucket.
+A trust exige audience, `sub` imutável exato, repositório, ID do repositório e caminho do workflow exatos. O `sub` inclui a branch e os IDs imutáveis do dono e do repositório. A policy permite apenas listar objetos do bucket informado, condicionada ao domínio e às claims propagadas. A policy é criada na home region do IAM, que pode diferir da região do bucket.
 
 Depois de revisar:
 

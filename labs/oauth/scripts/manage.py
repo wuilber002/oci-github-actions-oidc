@@ -35,12 +35,113 @@ def write(path, data):
     temp.replace(path)
 
 
+SENSITIVE_VALUES = set()
+
+
+def remember_secret(value):
+    if isinstance(value, str) and value:
+        SENSITIVE_VALUES.add(value)
+
+
+def safe_error_text(value):
+    text = str(value)
+    for name in ('OCI_CLI_KEY_CONTENT', 'OCI_CLI_PASSPHRASE', 'OCI_CLIENT_SECRET',
+                 'OCI_RESOURCE_PRINCIPAL_RPST', 'GH_TOKEN', 'GITHUB_TOKEN'):
+        secret = os.environ.get(name, '')
+        if secret:
+            text = text.replace(secret, '[redigido]')
+    for secret in SENSITIVE_VALUES:
+        text = text.replace(secret, '[redigido]')
+    text = re.sub(r'-----BEGIN [^-]+-----.*?-----END [^-]+-----', '[chave redigida]', text, flags=re.S)
+    text = re.sub(r'(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9_+/=.-]+', '[autorizacao redigida]', text)
+    text = re.sub(r'\b[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b', '[token redigido]', text)
+    text = re.sub(r'''(?i)(["']?(?:client[_-]?secret|access[_-]?token|password|private[_-]?key|key[_-]?content|token)["']?\s*[:=]\s*)["']?[^\s,;]+''', r'\1[redigido]', text)
+    text = re.sub(r'\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,})\b', '[token GitHub redigido]', text)
+    text = re.sub(r'(?i)(https?://)[^/@\s]+@', r'\1[credenciais redigidas]@', text)
+    text = re.sub(r'[\x00-\x1f\x7f]', ' ', text)
+    return text[:700]
+
+
+def github_error_details(stderr):
+    # Only conventional error lines are surfaced; debug headers and arbitrary
+    # stderr remain hidden. Tokens and proxy URL credentials are sanitized.
+    messages = []
+    for line in stderr.splitlines():
+        if re.search(r'(?i)authorization\s*:|(?:set-)?cookie\s*:', line):
+            continue
+        if re.search(r'(?i)^gh:|HTTP\s+[1-5][0-9]{2}|error connecting|dial tcp|TLS handshake|certificate|could not resolve|no such host|connection refused|connection reset|i/o timeout|context deadline|^To get started|gh auth login', line):
+            messages.append(safe_error_text(line))
+        if len(messages) == 3:
+            break
+    if not messages:
+        messages.append('Detalhe do gh nao reconhecido com seguranca; execute gh auth status e a consulta gh api no mesmo terminal.')
+    if re.search(r'(?i)HTTP\s+401|bad credentials|authentication', stderr):
+        messages.append('Como corrigir: confira gh auth status no mesmo terminal; GH_TOKEN ou GITHUB_TOKEN exportados podem substituir o login salvo.')
+    elif re.search(r'(?i)HTTP\s+403|rate limit', stderr):
+        messages.append('Como corrigir: confira permissoes, SSO e eventual limite de consultas da conta/token.')
+    elif re.search(r'(?i)HTTP\s+404', stderr):
+        messages.append('Como corrigir: confira o nome do repositorio e se a conta/token desse terminal acessa o repositorio privado.')
+    elif re.search(r'(?i)connecting|dial tcp|timeout|certificate|resolve|no such host|refused|reset|TLS', stderr):
+        messages.append('Como corrigir: confira a conexao, DNS, proxy e certificados do terminal; repita a consulta antes de retomar apply.')
+    active = [name for name in ('GH_TOKEN','GITHUB_TOKEN','GH_HOST') if os.environ.get(name)]
+    if active:
+        messages.append('Variaveis GitHub exportadas: ' + ', '.join(active) + ' (valores omitidos).')
+    return '\n'.join(messages)
+
+
+def oci_error_details(stderr):
+    # Parse only structured error fields. Never print raw CLI output, response
+    # headers, credentials, complete request payloads or successful responses.
+    decoder = json.JSONDecoder()
+    info = None
+    for match in re.finditer(r'\{', stderr):
+        try:
+            candidate, _ = decoder.raw_decode(stderr[match.start():])
+        except ValueError:
+            continue
+        if isinstance(candidate, dict) and any(k in candidate for k in ('status', 'code', 'message', 'detail')):
+            info = candidate
+            break
+    if info is None:
+        match = re.search(r'^Error:\s*((?:Missing option|No such option|No such command)[^\r\n]*)', stderr, re.M)
+        return 'Validacao do CLI: ' + safe_error_text(match.group(1)) if match else 'O CLI nao retornou um erro estruturado reconhecido; detalhes brutos foram omitidos.'
+    parts = []
+    status = str(info.get('status', ''))
+    if re.fullmatch(r'[1-5][0-9]{2}', status):
+        parts.append('HTTP ' + status)
+    code = info.get('code')
+    if isinstance(code, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', code):
+        parts.append('codigo ' + code)
+    message = info.get('message') or info.get('detail')
+    if isinstance(message, str):
+        parts.append('Mensagem OCI: ' + safe_error_text(message))
+    request_id = info.get('opc-request-id') or info.get('opc_request_id')
+    if isinstance(request_id, str) and re.fullmatch(r'[A-Za-z0-9_./:-]{1,300}', request_id):
+        parts.append('Request ID: ' + safe_error_text(request_id))
+    hints = {
+        '400': 'Revise os atributos do JSON gerado e as restricoes informadas pela API.',
+        '401': 'Confira a autenticacao OCI herdada ou renove a sessao administrativa.',
+        '403': 'Confira as permissoes administrativas no mesmo Identity Domain selecionado.',
+        '404': 'Confira o endpoint, o dominio e os IDs registrados antes de retomar.',
+        '409': 'Confira se existe um recurso com o mesmo nome; nao recrie nem adote recursos automaticamente.',
+    }
+    if status in hints:
+        parts.append('Como corrigir: ' + hints[status])
+    return '\n'.join(parts)
+
+
 def call(program, args, payload=None, parse=True):
     # All secrets travel through memory/stdin, never through argv or command logs.
-    result = subprocess.run([program] + list(args), input=payload, text=True, capture_output=True)
+    options = {}
+    if program == 'oci' and 'raw-request' in args:
+        # --target-uri already selects the endpoint; raw-request rejects an
+        # inherited global endpoint. Authentication variables remain untouched.
+        options['env'] = dict(os.environ)
+        options['env'].pop('OCI_CLI_ENDPOINT', None)
+    result = subprocess.run([program] + list(args), input=payload, text=True, capture_output=True, **options)
     if result.returncode:
-        fail(f'{program} falhou na etapa {STEP}. Confira login, permissoes e a auditoria do servico. '
-             'Saida bruta omitida para proteger credenciais. Preserve .state e repita o comando.')
+        details = oci_error_details(result.stderr) if program == 'oci' else github_error_details(result.stderr)
+        fail(f'{program} falhou na etapa {STEP}.\n' + details + '\nPreserve .state e corrija a causa antes de repetir o comando.')
     if not parse:
         return result.stdout
     try:
@@ -50,8 +151,12 @@ def call(program, args, payload=None, parse=True):
 
 
 def oci(*args):
-    return call('oci', ['--profile', E['OCI_ADMIN_PROFILE'], '--auth', E['OCI_ADMIN_AUTH'],
-        '--output', 'json', *args])
+    options = ['--output', 'json']
+    if E['OCI_ADMIN_PROFILE'] != 'inherit':
+        options += ['--profile', E['OCI_ADMIN_PROFILE']]
+    if E['OCI_ADMIN_AUTH'] != 'inherit':
+        options += ['--auth', E['OCI_ADMIN_AUTH']]
+    return call('oci', options + list(args))
 
 
 def domain(resource, action, *args):
@@ -76,9 +181,49 @@ def template(name, content):
     write(Path('.generated') / (name + '.json'), content)
 
 
+def scim_request(collection, method, filename=None, resource_id=None):
+    uri = E['OCI_DOMAIN_URL'] + '/admin/v1/' + collection
+    if resource_id:
+        uri += '/' + resource_id
+    options = ['--no-retry', 'raw-request', '--http-method', method, '--target-uri', uri,
+        '--request-headers', json.dumps({'Content-Type': 'application/scim+json', 'Accept': 'application/scim+json'})]
+    if filename:
+        options += ['--request-body', 'file://.generated/' + filename + '.json']
+    response = oci(*options)
+    status_match = re.match(r'([1-5][0-9]{2})\b', str(response.get('status', '')))
+    status = int(status_match.group(1)) if status_match else 0
+    body = response.get('data')
+    if status not in (200, 201):
+        data = body if isinstance(body, dict) else {}
+        headers = {str(k).lower(): v for k,v in response.get('headers', {}).items()}
+        error = {'status': status, 'code': data.get('scimType') or data.get('code'),
+            'detail': data.get('detail') or data.get('message') or 'A API SCIM nao retornou detalhe estruturado.',
+            'opc-request-id': headers.get('opc-request-id') or data.get('opc-request-id')}
+        fail('A chamada SCIM de ' + collection + ' falhou.\n' + oci_error_details(json.dumps(error)) + '\nPreserve .state e corrija a causa antes de repetir apply.')
+    if not isinstance(body, dict) or not body.get('id'):
+        fail('A API de ' + collection + ' retornou sucesso sem ID reconhecivel. Confira o recurso pelo nome e reconcilie o estado antes de repetir a criacao.')
+    return body
+
+
 def create(key, resource, filename):
     global STEP
     STEP = 'criar ' + resource
+    if resource == 'user' and KIND == 'oauth':
+        if key not in S:
+            data = scim_request('Users', 'POST', filename=filename)
+            save(key, data['id'])
+        else:
+            data = scim_request('Users', 'GET', resource_id=S[key])
+        if data.get(SCHEMA + 'extension:user:User', {}).get('serviceUser') is not True:
+            fail('A API nao confirmou serviceUser=true. O ID foi salvo para permitir limpeza; nenhum papel administrativo sera concedido. Confira a disponibilidade da funcao no dominio.')
+        return data
+    if resource == 'identity-propagation-trust' and KIND == 'oauth':
+        if key not in S:
+            data = scim_request('IdentityPropagationTrusts', 'POST', filename=filename)
+            save(key, data['id'])
+        else:
+            data = scim_request('IdentityPropagationTrusts', 'PUT', filename=filename, resource_id=S[key])
+        return data
     if key not in S:
         data = domain(resource, 'create', '--from-json', f'file://.generated/{filename}.json')['data']
         save(key, data['id'])  # Record before reading any other field, so a retry never creates twice.
@@ -99,7 +244,7 @@ def validate():
         required += ['OCI_SCOPE']
     env = {k: os.environ.get(k, '') for k in required}
     for key, value in env.items():
-        if not value or 'SUBSTITUA' in value or 'example' in value:
+        if not value or 'SUBSTITUA' in value or value == 'example-owner/example-repo' or value.startswith('https://idcs-example.'):
             fail(f'Preencha {key} em config/lab.env; ainda esta vazio ou com valor de exemplo. Consulte config/lab.env.example.')
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', env['GITHUB_REPOSITORY']) or env['GITHUB_REPOSITORY'].endswith('.git'):
         fail('GITHUB_REPOSITORY invalido em config/lab.env. Use dono/repositorio, sem URL nem .git. Exemplo: seu-usuario/oci-oauth-lab.')
@@ -125,6 +270,12 @@ def configure():
     repo = call('gh', ['api', 'repos/' + E['GITHUB_REPOSITORY']])
     if repo.get('permissions', {}).get('admin') is not True:
         fail('A conta gh precisa ser administradora do repositorio indicado em GITHUB_REPOSITORY.')
+    oidc_subject = call('gh', ['api', 'repos/' + E['GITHUB_REPOSITORY'] + '/actions/oidc/customization/sub'])
+    if oidc_subject.get('use_default') is not True:
+        fail('O repositorio usa uma personalizacao de subject OIDC. Este lab exige o subject padrao do GitHub; restaure use_default=true antes de configurar a trust.')
+    subject_prefix = oidc_subject.get('sub_claim_prefix')
+    if not isinstance(subject_prefix, str) or not re.fullmatch(r'repo:[A-Za-z0-9_.@/-]+', subject_prefix):
+        fail('GitHub nao retornou um sub_claim_prefix padrao reconhecivel. Confira a configuracao OIDC do repositorio e preserve .state.')
     C = dict(E, kind=KIND, repository_id=str(repo['id']))
     digest = hashlib.sha256(json.dumps(C, sort_keys=True).encode()).hexdigest()
     if S.get('cleanup_started') or S.get('cleanup_complete'):
@@ -164,17 +315,24 @@ def configure():
     app = json.loads(Path('config/app.json').read_text())
     app['displayName'] = E['OCI_APP_NAME']
     template('app', app)
-    template('user', {'schemas': ['urn:ietf:params:scim:schemas:core:2.0:User', SCHEMA + 'extension:user:User'],
-        'userName': E['OCI_SERVICE_USER'], 'urnietfparamsscimschemasoracleidcsextensionuserUser': {'serviceUser': True}})
+    template('user', {'schemas': ['urn:ietf:params:scim:schemas:core:2.0:User'],
+        'userName': E['OCI_SERVICE_USER'], SCHEMA + 'extension:user:User': {'serviceUser': True}})
     workflow = E['GITHUB_REPOSITORY'] + '/.github/workflows/oci-' + KIND + '-integration.yml@refs/heads/' + E['GITHUB_BRANCH']
-    subject = 'repo:' + E['GITHUB_REPOSITORY'] + ':ref:refs/heads/' + E['GITHUB_BRANCH']
+    subject = subject_prefix + ':ref:refs/heads/' + E['GITHUB_BRANCH']
     trust = json.loads(Path('config/trust.json').read_text())
     trust.update(name=E['OCI_TRUST_NAME'], oauthClients=[S.get('client_id', 'CLIENT_ID_APOS_CRIAR_APP')],
         clientClaimName='sub', clientClaimValues=[subject],
-        impersonationServiceUsers=[{'rule': 'sub eq "' + subject + '"', 'value': S.get('user_id', 'ID_APOS_CRIAR_USUARIO')}],
+        subjectClaimName='sub',
+        impersonationServiceUsers=[{'rule': 'sub eq ' + subject, 'value': S.get('user_id', 'ID_APOS_CRIAR_USUARIO')}],
         claimValidations=[{'name': k, 'value': v} for k, v in {'aud': E['OIDC_AUDIENCE'],
             'repository': E['GITHUB_REPOSITORY'], 'repository_id': str(repo['id']),
             'ref': 'refs/heads/' + E['GITHUB_BRANCH'], 'workflow_ref': workflow}.items()])
+    if KIND == 'oauth':
+        # OAuth user impersonation uses the documented client claim and rule.
+        # Do not assume RPST claimValidations apply to a User trust.
+        trust.pop('claimValidations', None)
+        trust['clientClaimName'] = 'aud'
+        trust['clientClaimValues'] = [E['OIDC_AUDIENCE']]
     template('trust', trust)
     if KIND == 'oauth':
         template('grant', {'schemas': [SCHEMA + 'Grant'], 'app': {'value': C['role_app']},
@@ -200,6 +358,7 @@ def configure():
         secret = field(data, 'clientSecret', 'client-secret')
     if not isinstance(secret, str) or len(secret) <= 8 or '*' in secret:
         fail('Client Secret nao retornado. Confira permissoes no dominio. Preserve .state para retomar.')
+    remember_secret(secret)
     save('client_id', client_id)
     STEP = 'ativar aplicativo'
     domain('app-status-changer', 'put', '--app-status-changer-id', S['app_id'], '--active', 'true',

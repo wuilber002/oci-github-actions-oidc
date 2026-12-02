@@ -1,31 +1,36 @@
 # Laboratórios GitHub Actions e OCI com OIDC
 
-Três laboratórios independentes para comparar a troca do token OIDC do GitHub por credenciais temporárias OCI. Todos executam em runners hospedados no GitHub e usam os CLIs OCI e GitHub na configuração local.
+Cinco cenários de laboratório para comparar a troca do token OIDC do GitHub por credenciais temporárias OCI. Todos executam em runners hospedados no GitHub e usam os CLIs OCI e GitHub na configuração local.
 
 | Lab | Token recebido | Identidade representada | Validação |
 | --- | --- | --- | --- |
-| [RPST](labs/rpst/README.md) | Resource Principal Session Token | Workload federado | Listar até 10 objetos de um bucket |
+| [RPST / Object Storage](labs/rpst/object_storage/README.md) | Resource Principal Session Token | Workload federado | Listar até 10 objetos de um bucket |
+| [RPST / AIDP](labs/rpst/aidp/README.md) | Resource Principal Session Token | Workload federado | Enviar e confirmar notebook pela CLI AIDP |
 | [OAuth Access Token](labs/oauth/README.md) | OAuth Access Token | Service user por impersonação | Consultar o usuário de teste na API do Identity Domain |
-| [UPST](labs/upst/README.md) | User Principal Security Token | Service user por impersonação | Listar até 10 objetos de um bucket |
+| [UPST / Object Storage](labs/upst/README.md) | User Principal Security Token | Service user por impersonação | Listar até 10 objetos de um bucket |
+| [UPST / AIDP](labs/upst/aidp/README.md) | User Principal Security Token | Service user por impersonação | Enviar notebook a um workspace |
 
-**Os três caminhos deste repositório autenticam a troca com Client ID e Client Secret.** O Client Secret é persistente e fica em GitHub Actions Secrets. Os JWTs e os tokens recebidos são temporários; RPST e UPST também usam uma chave RSA temporária por execução. Isso não demonstra autenticação sem segredo persistente.
+**Os fluxos deste repositório autenticam a troca com Client ID e Client Secret.** O Client Secret é persistente e fica em GitHub Actions Secrets. Os JWTs e os tokens recebidos são temporários; RPST e UPST também usam uma chave RSA temporária por execução. Isso não demonstra autenticação sem segredo persistente.
 
 Valide cada integração executando o workflow e conferindo o resultado esperado no guia do laboratório. Testes locais simulados não substituem a verificação da troca de token e da autorização no ambiente OCI de destino.
 
 ## Começar
 
-```bash
-git clone https://github.com/wuilber002/oci-github-actions-oidc-rpst.git
-cd oci-github-actions-oidc-rpst
+Os exemplos usam `sa-saopaulo-1` (São Paulo). Use a região correspondente aos recursos do ambiente. A home region do IAM é um parâmetro separado e deve corresponder à tenancy, mesmo quando for diferente de São Paulo.
 
-# Escolha rpst, oauth ou upst. Copie somente um lab para a raiz do seu repo de teste.
-LAB=rpst
-mkdir "../oci-${LAB}-lab"
-cp -a "labs/$LAB/." "../oci-${LAB}-lab/"
-cd "../oci-${LAB}-lab"
+```bash
+git clone https://github.com/wuilber002/oci-github-actions-oidc.git
+cd oci-github-actions-oidc
+
+# Escolha uma pasta da tabela acima e copie somente este lab.
+LAB_PATH=labs/rpst/aidp
+LAB_DIR=oci-rpst-aidp-lab
+mkdir "../$LAB_DIR"
+cp -a "$LAB_PATH/." "../$LAB_DIR/"
+cd "../$LAB_DIR"
 ```
 
-Siga o README da pasta copiada. Ele cobre repositório novo ou existente, autenticação local, implantação, execução manual do workflow, resultados esperados e remoção. Cada lab é autossuficiente; não depende de arquivos das outras pastas.
+Siga o README da pasta copiada. Ele cobre repositório novo ou existente, autenticação local, implantação, execução manual do workflow, resultados esperados e remoção. Cada lab é autossuficiente; não depende de arquivos das outras pastas. Os sublabs RPST compartilham o mecanismo de autenticação, mas validam serviços-alvo diferentes.
 
 Use repositórios de teste dedicados e configurações locais separadas. Os roteiros interrompem se já houver outra trust do emissor GitHub no mesmo Identity Domain: **execute um lab por vez, limpe-o antes de testar o próximo, ou use domínios separados**. Não removem nem alteram automaticamente trusts existentes.
 
@@ -57,7 +62,8 @@ flowchart LR
 flowchart LR
     G[OIDC do GitHub] --> E[Troca autenticada com Client ID e Secret]
     E --> U[UPST do service user ligado a chave RSA temporaria]
-    U --> O[Object Storage com assinatura e policy do grupo]
+    U --> O[Object Storage ou AIDP com assinatura e policy do grupo]
+    O --> A[No AIDP, permissao adicional no workspace]
 ```
 
 O JWT GitHub identifica a origem da execução. O aplicativo OAuth autentica quem solicita a troca. A trust valida o emissor e as condições do JWT e define a identidade de destino. O token recebido autentica a chamada seguinte; as permissões continuam sendo avaliadas pela API de destino. A sessão administrativa local não é enviada aos workflows.

@@ -1,0 +1,119 @@
+name: OCI RPST for AIDP
+
+on:
+  workflow_dispatch:
+    inputs:
+      workspace_key:
+        description: 'Chave do workspace AIDP (vazio usa a variavel AIDP_WORKSPACE_KEY)'
+        required: false
+        type: string
+      notebook_file:
+        description: 'Caminho do .ipynb versionado no repositorio'
+        required: false
+        default: 'notebooks/hello.ipynb'
+        type: string
+      destination_path:
+        description: 'Destino no workspace (vazio gera um nome unico em Shared/)'
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  validate-aidp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Obter arquivos do repositorio
+        uses: actions/checkout@v7.0.1
+
+      - name: Instalar dependencias da troca RPST
+        run: python3 -m pip install --disable-pip-version-check -r requirements.txt oci-cli
+
+      - name: Trocar OIDC por RPST e preparar profile OCI temporario
+        id: rpst
+        env:
+          OCI_REGION: ${{ vars.OCI_REGION }}
+          OCI_TENANCY_OCID: ${{ vars.OCI_TENANCY_OCID }}
+          OCI_AIDP_ID: ${{ vars.OCI_AIDP_ID }}
+          OCI_DOMAIN_URL: ${{ vars.OCI_DOMAIN_URL }}
+          OCI_CLIENT_ID: ${{ vars.OCI_CLIENT_ID }}
+          OCI_CLIENT_SECRET: ${{ secrets.OCI_CLIENT_SECRET }}
+          EXPECTED_REPOSITORY: ${{ vars.EXPECTED_REPOSITORY }}
+          EXPECTED_BRANCH: ${{ vars.EXPECTED_BRANCH }}
+          OIDC_AUDIENCE: ${{ vars.OIDC_AUDIENCE }}
+          OCI_RES_TYPE: ${{ vars.OCI_RES_TYPE }}
+        run: python3 scripts/exchange_rpst.py
+
+      - name: Instalar a CLI oficial AIDP
+        env:
+          AIDP_CLI_RELEASE_TAG: ${{ vars.AIDP_CLI_RELEASE_TAG }}
+        run: |
+          set -euo pipefail
+          tag="${AIDP_CLI_RELEASE_TAG:-v1.0.0}"
+          release_dir="$RUNNER_TEMP/aidp-release"
+          mkdir -p "$release_dir"
+          gh release download "$tag" --repo oracle/aidataplatform-sdk \
+            --pattern 'aidp-python-client-*.zip' \
+            --pattern 'aidp-py-cli-*.zip' \
+            --dir "$release_dir"
+          unzip -q "$release_dir"/aidp-python-client-*.zip -d "$release_dir/python-client"
+          unzip -q "$release_dir"/aidp-py-cli-*.zip -d "$release_dir/python-cli"
+          mapfile -t wheels < <(find "$release_dir" -type f -name '*.whl' -print)
+          (( ${#wheels[@]} == 2 )) || { echo 'Pacotes AIDP inesperados na release.' >&2; exit 1; }
+          python3 -m pip install --disable-pip-version-check "${wheels[@]}"
+          aidp --help >/dev/null
+
+      - name: Enviar notebook minimo para o workspace AIDP
+        env:
+          OCI_CONFIG_FILE: ${{ steps.rpst.outputs.oci_config_file }}
+          OCI_REGION: ${{ steps.rpst.outputs.oci_region }}
+          OCI_AIDP_ID: ${{ steps.rpst.outputs.oci_aidp_id }}
+          AIDP_WORKSPACE_KEY: ${{ inputs.workspace_key || vars.AIDP_WORKSPACE_KEY }}
+          NOTEBOOK_FILE: ${{ inputs.notebook_file || 'notebooks/hello.ipynb' }}
+          NOTEBOOK_DESTINATION: ${{ inputs.destination_path }}
+        run: |
+          set -euo pipefail
+          [[ "$AIDP_WORKSPACE_KEY" =~ ^[A-Za-z0-9_-]+$ ]] || { echo 'AIDP_WORKSPACE_KEY invalida.' >&2; exit 1; }
+          [[ "$AIDP_WORKSPACE_KEY" != CHAVE_* && "$AIDP_WORKSPACE_KEY" != SUBSTITUA_* && "$AIDP_WORKSPACE_KEY" != YOUR_* ]] || { echo 'Substitua o marcador de exemplo pela workspaceKey real.' >&2; exit 1; }
+          [[ "$OCI_CONFIG_FILE" == "$RUNNER_TEMP"/oci-rpst-*/config && -f "$OCI_CONFIG_FILE" ]] || { echo 'Profile RPST temporario invalido.' >&2; exit 1; }
+          # A CLI AIDP v1.0.0 consulta ~/.oci/config. O profile continua no RUNNER_TEMP.
+          mkdir -p -m 700 "$HOME/.oci"
+          [[ ! -e "$HOME/.oci/config" && ! -L "$HOME/.oci/config" ]] || { echo 'Profile OCI inesperado no runner.' >&2; exit 1; }
+          ln -s "$OCI_CONFIG_FILE" "$HOME/.oci/config"
+          notebook_file="$(realpath -e -- "$NOTEBOOK_FILE")"
+          [[ "$notebook_file" == "$GITHUB_WORKSPACE"/* && "$notebook_file" == *.ipynb && -f "$notebook_file" ]] || { echo 'Informe um .ipynb versionado neste repositorio.' >&2; exit 1; }
+          jq -e '.nbformat == 4 and (.cells | type == "array")' "$notebook_file" >/dev/null || { echo 'Notebook .ipynb invalido.' >&2; exit 1; }
+          notebook_path="${NOTEBOOK_DESTINATION:-Shared/oidc-rpst-lab-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.ipynb}"
+          [[ "$notebook_path" =~ ^[A-Za-z0-9_./-]+\.ipynb$ && "$notebook_path" != /* && "$notebook_path" != *..* && "$notebook_path" != *//* ]] || { echo 'Destino .ipynb invalido.' >&2; exit 1; }
+          object_path="/Workspace/$notebook_path"
+          aidp --auth security_token --profile RPST --region "$OCI_REGION" \
+            workspace-object create "$OCI_AIDP_ID" "$AIDP_WORKSPACE_KEY" \
+            --path "$object_path" \
+            --type NOTEBOOK --is-overwrite true --body "@$notebook_file" >/dev/null
+          aidp --auth security_token --profile RPST --region "$OCI_REGION" \
+            workspace-object head "$OCI_AIDP_ID" "$AIDP_WORKSPACE_KEY" "$object_path" >/dev/null
+          echo "Notebook confirmado no AIDP: workspace=$AIDP_WORKSPACE_KEY path=$object_path"
+
+      - name: Remover credenciais temporarias do RPST
+        if: always()
+        env:
+          OCI_TEMP_PROFILE: ${{ steps.rpst.outputs.oci_config_file }}
+        run: |
+          set -euo pipefail
+          [[ -n "${OCI_TEMP_PROFILE:-}" ]] || exit 0
+          expected_prefix="$RUNNER_TEMP/oci-rpst-"
+          case "$OCI_TEMP_PROFILE" in
+            "$expected_prefix"*/config) ;;
+            *) echo 'Caminho temporario inesperado; limpeza interrompida.' >&2; exit 1 ;;
+          esac
+          temp_dir="$(dirname "$OCI_TEMP_PROFILE")"
+          if [[ -L "$HOME/.oci/config" && "$(readlink -- "$HOME/.oci/config")" == "$OCI_TEMP_PROFILE" ]]; then
+            rm -f -- "$HOME/.oci/config"
+            rmdir -- "$HOME/.oci" 2>/dev/null || true
+          fi
+          rm -f -- "$temp_dir/config" "$temp_dir/key.pem" "$temp_dir/security-token"
+          rmdir -- "$temp_dir" 2>/dev/null || true

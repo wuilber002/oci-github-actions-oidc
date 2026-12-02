@@ -49,7 +49,9 @@ if [[ "$MODE" == check ]]; then
   echo 'Continue com a autenticacao dos CLIs e a preparacao do repositorio no README.'
   exit 0
 fi
-oci_admin() { command oci --profile "$OCI_ADMIN_PROFILE" --auth "$OCI_ADMIN_AUTH" --output json "$@"; }
+oci_admin() {
+  env -u OCI_CLI_USER -u OCI_CLI_FINGERPRINT -u OCI_CLI_TENANCY     -u OCI_CLI_REGION -u OCI_CLI_KEY_FILE -u OCI_CLI_SECURITY_TOKEN_FILE     -u OCI_CLI_CONFIG_FILE -u OCI_CLI_PROFILE -u OCI_CLI_AUTH     oci --profile "$OCI_ADMIN_PROFILE" --auth "$OCI_ADMIN_AUTH" --output json "$@"
+}
 mkdir -p .generated .state
 TEMP_DIR=$(mktemp -d /tmp/oci-github-setup.XXXXXX)
 cleanup() {
@@ -78,6 +80,13 @@ RECOVERY='Confira GITHUB_REPOSITORY em config/lab.env, confirme que o repositori
 gh api "repos/$GITHUB_REPOSITORY" > .generated/github.json
 jq -e '.permissions.admin == true' .generated/github.json >/dev/null || fail 'A conta autenticada no gh nao tem permissao de administrador no repositorio de destino.' 'Execute gh auth status, selecione a conta correta ou solicite acesso administrativo ao repositorio informado em GITHUB_REPOSITORY.'
 REPOSITORY_ID=$(jq -er '.id | tostring' .generated/github.json)
+CURRENT_STEP='consultar o subject OIDC imutavel no GitHub'
+RECOVERY='Este lab exige o subject OIDC padrao com IDs imutaveis. Habilite use_immutable_subject=true no repositorio e repita o comando.'
+gh api "repos/$GITHUB_REPOSITORY/actions/oidc/customization/sub" > .generated/github-oidc-subject.json
+jq -e '.use_default == true' .generated/github-oidc-subject.json >/dev/null || fail 'O repositorio usa um subject OIDC personalizado.' 'Restaure o subject padrao do GitHub antes de executar este lab.'
+jq -e '.use_immutable_subject == true' .generated/github-oidc-subject.json >/dev/null || fail 'O repositorio ainda usa o subject OIDC classico baseado em nomes.' 'Habilite o subject OIDC imutavel no repositorio; consulte a secao Configurar subject OIDC imutavel no README.'
+OIDC_SUBJECT_PREFIX=$(jq -er '.sub_claim_prefix | select(type == "string" and test("^repo:[A-Za-z0-9_.-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+$"))' .generated/github-oidc-subject.json) || fail 'GitHub nao retornou um sub_claim_prefix imutavel valido para este repositorio.' 'Confirme que use_default e use_immutable_subject estao ativos e repita o comando.'
+OIDC_SUBJECT="$OIDC_SUBJECT_PREFIX:ref:refs/heads/$GITHUB_BRANCH"
 CURRENT_STEP='consultar a regiao principal da tenancy OCI'
 RECOVERY='Confira OCI_REGION, OCI_ADMIN_PROFILE e OCI_ADMIN_AUTH em config/lab.env. Se a sessao expirou, repita oci session authenticate com a regiao e o profile configurados.'
 oci_admin iam region-subscription list --all --region "$OCI_REGION" > .generated/regions.json
@@ -108,9 +117,9 @@ oci_admin os bucket get --namespace-name "$OCI_NAMESPACE" --bucket-name "$OCI_BU
 CURRENT_STEP='gerar os arquivos locais do plano'
 RECOVERY='Confira se os modelos config/app.json, config/trust.json e scripts/render.jq existem e se esta pasta permite gravar em .generated e .state.'
 WORKFLOW_REF="$GITHUB_REPOSITORY/.github/workflows/oci-wif-integration.yml@refs/heads/$GITHUB_BRANCH"
-jq -n --arg repository "$GITHUB_REPOSITORY" --arg repository_id "$REPOSITORY_ID" --arg branch "$GITHUB_BRANCH" --arg domain_url "$OCI_DOMAIN_URL" --arg domain_ocid "$DOMAIN_ID" --arg tenancy_ocid "$TENANCY_ID" --arg compartment_ocid "$OCI_COMPARTMENT_OCID" --arg region "$OCI_REGION" --arg iam_region "$IAM_REGION" --arg namespace "$OCI_NAMESPACE" --arg bucket "$OCI_BUCKET" --arg workflow_ref "$WORKFLOW_REF" --arg audience "$OIDC_AUDIENCE" --arg res_type "$OCI_RES_TYPE" --arg app_name "$OCI_APP_NAME" --arg trust_name "$OCI_TRUST_NAME" --arg policy_name "$OCI_POLICY_NAME" '$ARGS.named' > .generated/context.json
+jq -n --arg repository "$GITHUB_REPOSITORY" --arg repository_id "$REPOSITORY_ID" --arg branch "$GITHUB_BRANCH" --arg domain_url "$OCI_DOMAIN_URL" --arg domain_ocid "$DOMAIN_ID" --arg tenancy_ocid "$TENANCY_ID" --arg compartment_ocid "$OCI_COMPARTMENT_OCID" --arg region "$OCI_REGION" --arg iam_region "$IAM_REGION" --arg namespace "$OCI_NAMESPACE" --arg bucket "$OCI_BUCKET" --arg workflow_ref "$WORKFLOW_REF" --arg audience "$OIDC_AUDIENCE" --arg res_type "$OCI_RES_TYPE" --arg app_name "$OCI_APP_NAME" --arg trust_name "$OCI_TRUST_NAME" --arg policy_name "$OCI_POLICY_NAME" --arg oidc_subject "$OIDC_SUBJECT" '$ARGS.named' > .generated/context.json
 jq --arg name "$OCI_APP_NAME" '.displayName = $name' config/app.json > .generated/app.json
-jq --slurpfile c .generated/context.json '.name = $c[0].trust_name | .impersonatingResource = $c[0].res_type | .oauthClients = ["CLIENT_ID_APOS_CRIAR_APP"] | .claimValidations = [{name:"aud",value:$c[0].audience},{name:"repository",value:$c[0].repository},{name:"repository_id",value:$c[0].repository_id},{name:"ref",value:("refs/heads/"+$c[0].branch)},{name:"workflow_ref",value:$c[0].workflow_ref}]' config/trust.json > .generated/trust.json
+jq --slurpfile c .generated/context.json '.name = $c[0].trust_name | .impersonatingResource = $c[0].res_type | .oauthClients = ["CLIENT_ID_APOS_CRIAR_APP"] | .claimValidations = [{name:"aud",value:$c[0].audience},{name:"sub",value:$c[0].oidc_subject},{name:"repository",value:$c[0].repository},{name:"repository_id",value:$c[0].repository_id},{name:"workflow_ref",value:$c[0].workflow_ref}]' config/trust.json > .generated/trust.json
 jq -f scripts/render.jq .generated/context.json | jq -s '.' > .generated/policy-statements.json
 jq -r '.[]' .generated/policy-statements.json > .generated/policy.txt
 

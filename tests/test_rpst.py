@@ -14,7 +14,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parents[1] / 'labs/rpst'
+ROOT = Path(__file__).resolve().parents[1] / 'labs/rpst/object_storage'
 spec = importlib.util.spec_from_file_location('validate_oci', ROOT / 'scripts/validate_oci.py')
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
@@ -101,6 +101,10 @@ def done(value=None):
     if value is not None: print(json.dumps(value))
     sys.exit(0)
 if kind=='gh':
+    if a[0]=='api' and a[1].endswith('/actions/oidc/customization/sub'):
+        if os.environ.get('MOCK_CUSTOM_SUB')=='1': done({'use_default':False,'sub_claim_prefix':'repository_owner:example'})
+        if os.environ.get('MOCK_CLASSIC_SUB')=='1': done({'use_default':True,'use_immutable_subject':False,'sub_claim_prefix':'repo:test-owner/test-repo'})
+        done({'use_default':True,'use_immutable_subject':True,'sub_claim_prefix':'repo:test-owner@67890/test-repo@12345'})
     if a[0]=='api': done({'id':12345,'permissions':{'admin':True}})
     if a[:2]==['workflow','list']: done([{'id':77,'path':'.github/workflows/oci-wif-integration.yml'}])
     if a[:2]==['workflow','disable']: s['workflow_disabled']=True; done()
@@ -146,9 +150,11 @@ if c==['identity-domains','identity-propagation-trust','create']:
     assert payload['oauthClients']==['client-test'] and len(payload['claimValidations'])==5
     assert len(payload['claimPropagations'])==3
     claims={c['name']:c['value'] for c in payload['claimValidations']}
+    assert claims['sub']=='repo:test-owner@67890/test-repo@12345:ref:refs/heads/main'
     assert claims['repository']=='test-owner/test-repo'
     assert claims['repository_id']=='12345'
     assert claims['workflow_ref']=='test-owner/test-repo/.github/workflows/oci-wif-integration.yml@refs/heads/main'
+    assert 'ref' not in claims
     s['trust_created']=True; s['trust_creates']=s.get('trust_creates',0)+1
     done({'data':{'id':'trust-test'}})
 if c==['iam','policy','create']:
@@ -182,8 +188,8 @@ class ConfigureTests(unittest.TestCase):
                 f.write_text(MOCK_CLI)
                 f.chmod(0o700)
             env = dict(os.environ, PATH=str(mockbin)+os.pathsep+os.environ['PATH'], MOCK_STATE=str(temp/'backend.json'))
-            def run(mode, failure=False):
-                result = subprocess.run(['bash','scripts/configure.sh',mode],cwd=repo,env=dict(env,MOCK_FAIL_SECRET='1' if failure else '0'),text=True,capture_output=True)
+            def run(mode, failure=False, custom_subject=False, classic_subject=False):
+                result = subprocess.run(['bash','scripts/configure.sh',mode],cwd=repo,env=dict(env,MOCK_FAIL_SECRET='1' if failure else '0', MOCK_CUSTOM_SUB='1' if custom_subject else '0', MOCK_CLASSIC_SUB='1' if classic_subject else '0'),text=True,capture_output=True)
                 self.assertNotIn('test-only-secret-value', result.stdout + result.stderr)
                 return result
             unconfigured = run('plan')
@@ -192,6 +198,20 @@ class ConfigureTests(unittest.TestCase):
             self.assertFalse((temp/'backend.json').exists())
             # Regressao: configuracao salva por um editor Windows.
             (repo/'config/lab.env').write_bytes(configured.replace('\n', '\r\n').encode())
+            custom_subject = run('plan', custom_subject=True)
+            self.assertNotEqual(custom_subject.returncode, 0)
+            self.assertIn('subject OIDC personalizado', custom_subject.stderr)
+            self.assertEqual(
+                [a for kind, a in json.loads((temp/'backend.json').read_text())['calls'] if kind == 'oci'],
+                [],
+            )
+            classic_subject = run('plan', classic_subject=True)
+            self.assertNotEqual(classic_subject.returncode, 0)
+            self.assertIn('subject OIDC classico', classic_subject.stderr)
+            self.assertEqual(
+                [a for kind, a in json.loads((temp/'backend.json').read_text())['calls'] if kind == 'oci'],
+                [],
+            )
             planned = run('plan')
             self.assertEqual(planned.returncode,0,planned.stderr)
             state = json.loads((temp/'backend.json').read_text())

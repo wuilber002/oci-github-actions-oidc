@@ -1,0 +1,52 @@
+name: OCI UPST for AIDP
+on:
+  workflow_dispatch:
+    inputs:
+      test_case:
+        description: Teste positivo ou rejeicao esperada
+        type: choice
+        default: positive
+        options:
+          - positive
+          - wrong-audience
+          - bad-secret
+      workspace_key:
+        description: Chave do workspace AIDP (vazio usa a variavel do repositorio)
+        required: false
+      notebook_file:
+        description: Notebook versionado no repositorio
+        required: false
+      destination_path:
+        description: Caminho no workspace (vazio gera nome unico na raiz)
+        required: false
+permissions: {}
+jobs:
+  validate-aidp-upst:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Instalar SDK OCI
+        run: python3 -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Trocar OIDC por UPST e enviar notebook ao AIDP
+        env:
+          LAB_KIND: upst
+          TEST_CASE: ${{ inputs.test_case }}
+          OCI_DOMAIN_URL: ${{ vars.AIDP_UPST_DOMAIN_URL }}
+          OCI_CLIENT_ID: ${{ vars.AIDP_UPST_CLIENT_ID }}
+          OIDC_AUDIENCE: ${{ vars.AIDP_UPST_AUDIENCE }}
+          EXPECTED_REPOSITORY: ${{ vars.AIDP_UPST_EXPECTED_REPOSITORY }}
+          EXPECTED_BRANCH: ${{ vars.AIDP_UPST_EXPECTED_BRANCH }}
+          EXPECTED_SUBJECT: ${{ vars.AIDP_UPST_EXPECTED_SUBJECT }}
+          OCI_SERVICE_USER_ID: ${{ vars.AIDP_UPST_SERVICE_USER_ID }}
+          OCI_REGION: ${{ vars.AIDP_UPST_REGION }}
+          OCI_AIDP_ID: ${{ vars.AIDP_UPST_AIDP_ID }}
+          AIDP_WORKSPACE_KEY: ${{ inputs.workspace_key || vars.AIDP_UPST_WORKSPACE_KEY }}
+          NOTEBOOK_FILE: ${{ inputs.notebook_file || 'notebooks/hello.ipynb' }}
+          NOTEBOOK_DESTINATION: ${{ inputs.destination_path }}
+          OCI_SERVICE_USER_OCID: ${{ vars.AIDP_UPST_SERVICE_USER_OCID }}
+          OCI_CLIENT_SECRET: ${{ secrets.AIDP_UPST_CLIENT_SECRET }}
+        run: python3 scripts/validate.py

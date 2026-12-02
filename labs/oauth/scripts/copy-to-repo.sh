@@ -12,8 +12,14 @@ FILES=(
   .github/workflows/oci-oauth-integration.yml
   config/app.json config/trust.json config/lab.env.example config/lab.json
   scripts/configure.sh scripts/cleanup.sh scripts/copy-to-repo.sh
-  scripts/manage.py scripts/validate.py requirements.txt
+  scripts/manage.py scripts/validate.py scripts/prepare-env.sh scripts/prepare_env.py requirements.txt
 )
+for name in "${FILES[@]}" README.md .gitignore .gitattributes; do
+  [[ -f "$SOURCE/$name" && ! -L "$SOURCE/$name" ]] || {
+    echo "Origem incompleta: falta $name ou ele e um link simbolico. Nenhum arquivo foi copiado. Copie o lab incluindo os arquivos ocultos (origem/. em vez de origem/*)." >&2
+    exit 1
+  }
+done
 DESTINATIONS=("${FILES[@]}" OCI-WIF-LAB.md)
 [[ ! -f "$SOURCE/config/lab.env" ]] || DESTINATIONS+=(config/lab.env)
 for parent in .github .github/workflows config scripts; do

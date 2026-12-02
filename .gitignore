@@ -7,3 +7,6 @@ __pycache__/
 *.pem
 *.token
 *secret*.json
+.customer-data/
+.pytest_cache/
+labs/rpst/oci-aidp-rpst-lab/

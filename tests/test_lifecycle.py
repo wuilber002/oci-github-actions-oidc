@@ -23,6 +23,41 @@ class Backend:
 
     def oci(self, *args):
         self.events.append(args)
+        if 'raw-request' in args:
+            method=args[args.index('--http-method')+1]
+            uri=args[args.index('--target-uri')+1]
+            if '/IdentityPropagationTrusts' in uri:
+                if method in ('POST','PUT'):
+                    if getattr(self,'reject_trust',False) and method=='POST':
+                        return {'status':'400 Bad Request','data':{'scimType':'invalidValue','detail':'Invalid trust rule.'},'headers':{'opc-request-id':'trust-request-123'}}
+                    payload=json.loads(Path(args[args.index('--request-body')+1][7:]).read_text())
+                    assert payload['oauthClients']==['test-client']
+                    assert 'claimValidations' not in payload
+                    assert payload['clientClaimName']=='aud'
+                    assert payload['clientClaimValues']==['test-audience']
+                    assert payload['impersonationServiceUsers'][0]['value']=='user-id'
+                    assert payload['subjectClaimName']=='sub'
+                    assert payload['impersonationServiceUsers'][0]['rule']=='sub eq repo:test-owner@67890/test-repo@12345:ref:refs/heads/main'
+                    data=dict(payload,id='identity-propagation-trust-id')
+                    self.items['identity-propagation-trust',data['id']]=data
+                    return {'status':'201 Created','data':data,'headers':{}}
+                assert method=='GET'
+                return {'status':'200 OK','data':self.items['identity-propagation-trust','identity-propagation-trust-id'],'headers':{}}
+            if method=='POST':
+                if getattr(self,'reject_service_user',False):
+                    return {'status':'400 Bad Request','data':{'status':'400','scimType':'invalidValue','detail':'Unsupported serviceUser attribute.'},'headers':{'opc-request-id':'scim-request-123'}}
+                payload=json.loads(Path(args[args.index('--request-body')+1][7:]).read_text())
+                extension='urn:ietf:params:scim:schemas:oracle:idcs:extension:user:User'
+                assert payload[extension]['serviceUser'] is True
+                assert payload['schemas']==['urn:ietf:params:scim:schemas:core:2.0:User']
+                assert 'urnietfparamsscimschemasoracleidcsextensionuserUser' not in payload
+                data=dict(payload,id='user-id',ocid='ocid1.user.oc1..fixture')
+                if getattr(self,'return_regular_user',False):
+                    data[extension]={'serviceUser':False}
+                self.items['user','user-id']=data
+                return {'status':'201 Created','data':data,'headers':{}}
+            assert method=='GET'
+            return {'status':'200 OK','data':self.items['user','user-id'],'headers':{}}
         if args[:3] == ('iam', 'region-subscription', 'list'):
             return {'data': [{'region-name': 'us-ashburn-1', 'is-home-region': True}]}
         if args[:3] == ('os', 'bucket', 'get'):
@@ -85,7 +120,9 @@ class Backend:
         assert program == 'gh'
         self.events.append(tuple(['gh'] + args))
         if args[0] == 'api':
-            return {'id': 12345, 'permissions': {'admin': True}}
+            if args[1].endswith('/actions/oidc/customization/sub'):
+                return {'use_default': True, 'use_immutable_subject': True, 'sub_claim_prefix': 'repo:test-owner@67890/test-repo@12345'}
+            return {'id': 12345, 'name': 'test-repo', 'owner': {'login': 'test-owner', 'id': 67890}, 'permissions': {'admin': True}}
         category, action = args[:2]
         if category == 'workflow':
             return [{'id': 7, 'path': '.github/workflows/oci-' + self.m.KIND + '-integration.yml'}] if action == 'list' else ''
@@ -143,7 +180,7 @@ class LifecycleTests(unittest.TestCase):
                 m.configure()
             backend.fail_secret = False
             m.configure()
-            creates = [e for e in backend.events if 'create' in e]
+            creates = [e for e in backend.events if 'create' in e or ('raw-request' in e and 'POST' in e)]
             self.assertEqual(len(creates), 4 if kind == 'oauth' else 5)
             for path in list((root / '.generated').rglob('*')) + list((root / '.state').rglob('*')):
                 if path.is_file():
@@ -190,6 +227,55 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'outra trust'):
             m.configure()
         self.assertFalse(any('create' in e for e in backend.events))
+
+
+    def test_scim_400_detail_is_preserved_and_apply_resumes(self):
+        m,backend,_=self.load('oauth')
+        m.MODE='apply'
+        backend.reject_service_user=True
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError,'Unsupported serviceUser attribute') as caught:
+                m.configure()
+            self.assertIn('HTTP 400',str(caught.exception))
+            self.assertIn('scim-request-123',str(caught.exception))
+            self.assertNotIn('user_id',m.S)
+            self.assertIn('app_id',m.S)
+            backend.reject_service_user=False
+            m.configure()
+        self.assertEqual(sum(e[:3]==('identity-domains','app','create') for e in backend.events),1)
+
+    def test_trust_scim_error_preserves_state_and_resumes_without_duplicates(self):
+        m,backend,_=self.load('oauth')
+        m.MODE='apply'
+        backend.reject_trust=True
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError,'Invalid trust rule') as caught:
+                m.configure()
+            self.assertIn('HTTP 400',str(caught.exception))
+            self.assertIn('trust-request-123',str(caught.exception))
+            self.assertTrue(all(k in m.S for k in ('app_id','user_id','grant_id')))
+            self.assertNotIn('trust_id',m.S)
+            self.assertFalse(backend.secrets)
+            backend.reject_trust=False
+            m.configure()
+            m.configure()
+        self.assertEqual(sum(e[:3]==('identity-domains','app','create') for e in backend.events),1)
+        self.assertEqual(sum(e[:3]==('identity-domains','grant','create') for e in backend.events),1)
+        self.assertEqual(sum('raw-request' in e and 'POST' in e and any('/Users' in a for a in e) for e in backend.events),1)
+        self.assertIn('trust_id',m.S)
+
+    def test_regular_user_is_recorded_for_cleanup_but_not_granted_privileges(self):
+        m,backend,_=self.load('oauth')
+        m.MODE='apply'
+        backend.return_regular_user=True
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError,'nao confirmou serviceUser=true'):
+                m.configure()
+            self.assertIn('user_id',m.S)
+            self.assertNotIn('grant_id',m.S)
+            self.assertNotIn('trust_id',m.S)
+            m.cleanup()
+        self.assertFalse(backend.items)
 
 
 if __name__ == '__main__':

@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-LAB = Path(__file__).resolve().parents[1] / 'labs/rpst'
+LAB = Path(__file__).resolve().parents[1] / 'labs/rpst/object_storage'
 
 def git(repo, *args):
     return subprocess.run(['git', '-C', str(repo), *args], text=True, capture_output=True, check=True).stdout.strip()
