@@ -196,20 +196,36 @@ oci_admin() {
 }
 ```
 
-**Passo 1 — disparar e identificar a execução.** Dispare o workflow e consulte o ID da execução mais recente. O segundo comando imprime somente esse número, sem abrir um paginador. Se a nova execução ainda não aparecer, aguarde alguns segundos e repita o segundo comando. Esse é o **ID da execução (run)**, não o ID do job `validate-aidp`.
+**Passo 1 — disparar e identificar a execução.** O `gh workflow run` devolve o link da execução recém-criada. Extraia o ID desse link, sem consultar a lista de execuções, que pode demorar a mostrar a nova execução. Esse é o **ID da execução (run)**, não o ID do job `validate-aidp`.
 
 ```bash
-gh workflow run oci-aidp-rpst.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_BRANCH"
-GH_PAGER=cat gh run list --repo "$GITHUB_REPOSITORY" --workflow oci-aidp-rpst.yml \
-  --branch "$GITHUB_BRANCH" --event workflow_dispatch --limit 1 \
-  --json databaseId --jq '.[0].databaseId'
+if DISPATCH_OUTPUT=$(gh workflow run oci-aidp-rpst.yml \
+     --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_BRANCH" 2>&1); then
+  printf '%s\n' "$DISPATCH_OUTPUT"
+  RUN_ID=$(printf '%s\n' "$DISPATCH_OUTPUT" | \
+    sed -nE 's#.*https://github.com/[^[:space:]]+/actions/runs/([0-9]+).*#\1#p' | head -n 1)
+  if [[ "$RUN_ID" =~ ^[0-9]+$ ]]; then
+    printf 'ID da nova execucao: %s\n' "$RUN_ID"
+  else
+    printf 'Nao foi possivel extrair o ID. Copie o numero no fim do link acima.\n' >&2
+  fi
+else
+  printf 'Nao foi possivel disparar o workflow: %s\n' "$DISPATCH_OUTPUT" >&2
+fi
 ```
 
-**Passo 2 — acompanhar a execução.** Substitua o número de exemplo pelo `id` do passo 1. Sem o grant, o envio do notebook pode terminar em `403 NotAllowed`; nessa etapa, isso serve para obter o principal observado pelo AIDP. Confirme no log que a troca por RPST e a listagem de workspaces ocorreram antes do `403`.
+**Passo 2 — acompanhar a execução.** Use o `RUN_ID` exibido no passo 1. Se abriu outro terminal, informe esse número novamente. Sem o grant, o envio do notebook pode terminar em `403 NotAllowed`; nessa etapa, isso serve para obter o principal observado pelo AIDP. Confirme no log que a troca por RPST e a listagem de workspaces ocorreram antes do `403`.
 
 ```bash
-RUN_ID=123456789
-gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status
+if [[ "$RUN_ID" =~ ^[0-9]+$ ]]; then
+  if gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status; then
+    printf 'Execucao concluida com sucesso.\n'
+  else
+    printf 'Execucao falhou. Confira o log do run %s.\n' "$RUN_ID" >&2
+  fi
+else
+  printf 'Defina RUN_ID com o numero da execucao recem-criada.\n' >&2
+fi
 ```
 
 Consulte os eventos Audit no intervalo da execução. O filtro exige a instância AIDP, o evento de listagem bem-sucedida e um único OCID federado. Se o evento ainda não apareceu, aguarde alguns minutos e repita a consulta; se houver mais de um OCID, não conceda acesso antes de identificar a execução correta.
@@ -279,21 +295,37 @@ O `USER` do workspace permite criar arquivos na pasta Shared. O grant vale somen
 
 ## Executar novamente e validar
 
-Repita os dois passos acima: dispare o workflow, identifique o `id` da nova execução e acompanhe-a. Agora ela deve terminar com sucesso.
+Repita os dois passos acima: dispare o workflow, extraia o ID do link devolvido pelo próprio comando e acompanhe essa execução. Agora ela deve terminar com sucesso.
 
 ```bash
 source <(sed 's/\r$//' config/lab.env)
-gh workflow run oci-aidp-rpst.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_BRANCH"
-GH_PAGER=cat gh run list --repo "$GITHUB_REPOSITORY" --workflow oci-aidp-rpst.yml \
-  --branch "$GITHUB_BRANCH" --event workflow_dispatch --limit 1 \
-  --json databaseId --jq '.[0].databaseId'
+if DISPATCH_OUTPUT=$(gh workflow run oci-aidp-rpst.yml \
+     --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_BRANCH" 2>&1); then
+  printf '%s\n' "$DISPATCH_OUTPUT"
+  RUN_ID=$(printf '%s\n' "$DISPATCH_OUTPUT" | \
+    sed -nE 's#.*https://github.com/[^[:space:]]+/actions/runs/([0-9]+).*#\1#p' | head -n 1)
+  if [[ "$RUN_ID" =~ ^[0-9]+$ ]]; then
+    printf 'ID da nova execucao: %s\n' "$RUN_ID"
+  else
+    printf 'Nao foi possivel extrair o ID. Copie o numero no fim do link acima.\n' >&2
+  fi
+else
+  printf 'Nao foi possivel disparar o workflow: %s\n' "$DISPATCH_OUTPUT" >&2
+fi
 ```
 
-Use o `id` desta **nova** execução:
+Use o `RUN_ID` desta **nova** execução:
 
 ```bash
-RUN_ID=123456789
-gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status
+if [[ "$RUN_ID" =~ ^[0-9]+$ ]]; then
+  if gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status; then
+    printf 'Execucao concluida com sucesso.\n'
+  else
+    printf 'Execucao falhou. Confira o log do run %s.\n' "$RUN_ID" >&2
+  fi
+else
+  printf 'Defina RUN_ID com o numero da execucao recem-criada.\n' >&2
+fi
 ```
 
 Para reutilizar o mesmo workflow em outro workspace ou com outro notebook versionado no repositório:
