@@ -149,7 +149,24 @@ Com o repositório já publicado, ative o subject OIDC imutável uma vez no GitH
 
 ## Criar a integração
 
-Autentique o OCI CLI com o profile administrativo indicado no arquivo local e execute:
+Na pasta do repositório de teste, use `OCI_ADMIN_PROFILE` de `config/lab.env` para criar uma sessão administrativa temporária. Mantenha `OCI_ADMIN_AUTH=security_token` no arquivo. O primeiro comando abre o login OCI no navegador (ou mostra o link para abri-lo); conclua a autenticação antes de prosseguir. A sessão e a chave local criada pelo CLI ficam em `~/.oci/`, não são enviadas ao GitHub.
+
+```bash
+source <(sed 's/\r$//' config/lab.env)
+oci_local() {
+  env -u OCI_CLI_USER -u OCI_CLI_FINGERPRINT -u OCI_CLI_TENANCY \
+      -u OCI_CLI_REGION -u OCI_CLI_KEY_FILE -u OCI_CLI_SECURITY_TOKEN_FILE \
+      -u OCI_CLI_CONFIG_FILE -u OCI_CLI_PROFILE -u OCI_CLI_AUTH \
+    oci "$@"
+}
+oci_local session authenticate --profile-name "$OCI_ADMIN_PROFILE" --region "$OCI_REGION"
+oci_local session validate --config-file "$HOME/.oci/config" \
+  --profile "$OCI_ADMIN_PROFILE" --auth security_token
+```
+
+O `validate` deve mostrar até quando a sessão é válida. Se você já tem um profile com sessão ativa, pode apenas executar o `validate`. Se a sessão expirar durante o lab ou a limpeza, repita `session authenticate` com o mesmo profile. As variáveis `OCI_CLI_*` são retiradas apenas destes comandos para que outro login configurado no terminal não substitua o profile escolhido.
+
+Com a sessão válida, planeje, revise os arquivos gerados e aplique:
 
     bash scripts/configure.sh plan
     cat .generated/trust.json
@@ -333,6 +350,7 @@ Quando o lab cria uma policy dedicada, a limpeza a remove. Quando reutiliza uma 
 
 ## Referências
 
+- Sessão temporária no OCI CLI: https://docs.oracle.com/en-us/iaas/Content/API/SDKDocs/clitoken.htm
 - JWT para RPST: https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/token_exchange_grant_type_workload_id-federation.htm
 - AIDP SDK e CLI: https://docs.oracle.com/en/cloud/paas/ai-data-platform/aiwap/sdkandcli.html
 - CLI AIDP: https://github.com/oracle/aidataplatform-sdk/tree/main#cli
