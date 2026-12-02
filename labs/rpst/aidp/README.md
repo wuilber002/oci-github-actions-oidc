@@ -74,11 +74,26 @@ A chave privada RSA não participa da solicitação do JWT ao GitHub nem é envi
 
 ## Pré-requisitos
 
-- Repositório GitHub de teste, GitHub CLI, OCI CLI, jq, git e sha256sum no Linux/WSL.
+- GitHub CLI, OCI CLI, jq, git e sha256sum no Linux/WSL, com autenticação nos CLIs.
+- Um repositório GitHub de teste novo ou existente, separado do catálogo de laboratórios.
 - Perfil administrativo OCI autorizado a criar aplicativo, trust e policy ou atualizar uma policy compartilhada explicitamente informada.
 - Instância AIDP existente no compartment. Este laboratório não cria instância, workspace ou dados.
 - Acesso administrativo ao RBAC da instância e do workspace AIDP para criar uma role e conceder `USER`.
 - Subject OIDC padrão e imutável do GitHub.
+
+## Obter uma cópia de trabalho do laboratório
+
+Clone este catálogo e copie **somente** a pasta do lab AIDP RPST para uma pasta de trabalho. Execute os próximos comandos no Linux/WSL; `cp -a` também copia `.github/`, `.gitignore` e `.gitattributes`.
+
+```bash
+git clone https://github.com/wuilber002/oci-github-actions-oidc.git
+cd oci-github-actions-oidc
+mkdir ../oci-rpst-aidp-lab
+cp -a labs/rpst/aidp/. ../oci-rpst-aidp-lab/
+cd ../oci-rpst-aidp-lab
+```
+
+Esta pasta contém apenas o lab. Faça a configuração e os comandos seguintes **nela**, não na raiz do catálogo. Para um repositório GitHub novo, ela será a raiz do repositório de teste. Para um repositório já existente, você copiará os arquivos dela para um clone limpo no passo "Criar ou atualizar o repositório de teste".
 
 ## Configuração
 
@@ -101,13 +116,16 @@ Para um repositório novo:
     git commit -m "Add AIDP RPST laboratory"
     gh repo create "$GITHUB_REPOSITORY" --private --source=. --remote=origin --push
 
-Para um repositório existente, execute a partir deste lab:
+Para um repositório existente, clone-o ao lado da pasta de trabalho (ou use um clone local limpo). O destino deve ser a raiz do clone e não pode conter alterações locais:
 
-    bash scripts/copy-to-repo.sh /caminho/para/o/clone
+    source <(sed 's/\r$//' config/lab.env)
+    gh repo clone "$GITHUB_REPOSITORY" ../oci-rpst-aidp-target
+    git -C ../oci-rpst-aidp-target switch "$GITHUB_BRANCH"
+    bash scripts/copy-to-repo.sh ../oci-rpst-aidp-target
 
 Continue na pasta de destino e publique os arquivos copiados antes do `apply`:
 
-    cd /caminho/para/o/clone
+    cd ../oci-rpst-aidp-target
     source <(sed 's/\r$//' config/lab.env)
     git add OCI-AIDP-RPST-LAB.md .gitignore .gitattributes .github config docs scripts notebooks requirements.txt
     git commit -m "Add AIDP RPST laboratory"
