@@ -3,6 +3,11 @@ name: OCI RPST for AIDP
 on:
   workflow_dispatch:
     inputs:
+      discovery_only:
+        description: 'Somente descobrir a identidade federada; nao enviar notebook'
+        required: false
+        default: false
+        type: boolean
       workspace_key:
         description: 'Chave do workspace AIDP (vazio usa a variavel AIDP_WORKSPACE_KEY)'
         required: false
@@ -64,7 +69,25 @@ jobs:
           OCI_RES_TYPE: ${{ vars.OCI_RES_TYPE }}
         run: python3 scripts/exchange_rpst.py
 
+      - name: Consultar AIDP para identificar o principal federado
+        env:
+          OCI_CONFIG_FILE: ${{ steps.rpst.outputs.oci_config_file }}
+          OCI_REGION: ${{ steps.rpst.outputs.oci_region }}
+          OCI_AIDP_ID: ${{ steps.rpst.outputs.oci_aidp_id }}
+        run: |
+          set -euo pipefail
+          [[ "$OCI_CONFIG_FILE" == "$RUNNER_TEMP"/oci-rpst-*/config && -f "$OCI_CONFIG_FILE" ]] || { echo 'Profile RPST temporario invalido.' >&2; exit 1; }
+          # A CLI AIDP v1.0.0 consulta ~/.oci/config. O profile continua no RUNNER_TEMP.
+          mkdir -p -m 700 "$HOME/.oci"
+          [[ ! -e "$HOME/.oci/config" && ! -L "$HOME/.oci/config" ]] || { echo 'Profile OCI inesperado no runner.' >&2; exit 1; }
+          ln -s "$OCI_CONFIG_FILE" "$HOME/.oci/config"
+          # A listagem registra no Audit o principal federado desta execucao.
+          aidp --auth security_token --profile RPST --region "$OCI_REGION" \
+            --instance-id "$OCI_AIDP_ID" workspace list >/dev/null
+          echo 'Consulta AIDP concluida. O principal pode ser identificado no Audit.'
+
       - name: Enviar notebook minimo para o workspace AIDP
+        if: ${{ !inputs.discovery_only }}
         env:
           OCI_CONFIG_FILE: ${{ steps.rpst.outputs.oci_config_file }}
           OCI_REGION: ${{ steps.rpst.outputs.oci_region }}
@@ -77,13 +100,6 @@ jobs:
           [[ "$AIDP_WORKSPACE_KEY" =~ ^[A-Za-z0-9_-]+$ ]] || { echo 'AIDP_WORKSPACE_KEY invalida.' >&2; exit 1; }
           [[ "$AIDP_WORKSPACE_KEY" != CHAVE_* && "$AIDP_WORKSPACE_KEY" != SUBSTITUA_* && "$AIDP_WORKSPACE_KEY" != YOUR_* ]] || { echo 'Substitua o marcador de exemplo pela workspaceKey real.' >&2; exit 1; }
           [[ "$OCI_CONFIG_FILE" == "$RUNNER_TEMP"/oci-rpst-*/config && -f "$OCI_CONFIG_FILE" ]] || { echo 'Profile RPST temporario invalido.' >&2; exit 1; }
-          # A CLI AIDP v1.0.0 consulta ~/.oci/config. O profile continua no RUNNER_TEMP.
-          mkdir -p -m 700 "$HOME/.oci"
-          [[ ! -e "$HOME/.oci/config" && ! -L "$HOME/.oci/config" ]] || { echo 'Profile OCI inesperado no runner.' >&2; exit 1; }
-          ln -s "$OCI_CONFIG_FILE" "$HOME/.oci/config"
-          # A listagem registra no Audit o principal federado desta execucao.
-          aidp --auth security_token --profile RPST --region "$OCI_REGION" \
-            --instance-id "$OCI_AIDP_ID" workspace list >/dev/null
           notebook_file="$(realpath -e -- "$NOTEBOOK_FILE")"
           [[ "$notebook_file" == "$GITHUB_WORKSPACE"/* && "$notebook_file" == *.ipynb && -f "$notebook_file" ]] || { echo 'Informe um .ipynb versionado neste repositorio.' >&2; exit 1; }
           jq -e '.nbformat == 4 and (.cells | type == "array")' "$notebook_file" >/dev/null || { echo 'Notebook .ipynb invalido.' >&2; exit 1; }

@@ -9,7 +9,7 @@ O Python gera uma chave privada RSA efêmera, obtém o RPST e prepara um profile
 | Arquivo | Função |
 | --- | --- |
 | `README.md` | Procedimento de configuração, teste e limpeza. |
-| `.github/workflows/oci-aidp-rpst.yml` | Workflow acionado manualmente: instala a CLI AIDP, obtém o RPST e usa `notebook update-content` e `notebook get-content` para enviar e conferir o arquivo. |
+| `.github/workflows/oci-aidp-rpst.yml` | Workflow acionado manualmente: instala a CLI AIDP, obtém o RPST, permite descobrir a identidade sem upload e usa `notebook update-content` e `notebook get-content` no teste completo. |
 | `config/lab.env.example` | Modelo das variáveis locais do laboratório. Copie para `config/lab.env` e preencha com os dados do seu ambiente. |
 | `config/app.json` | Modelo do aplicativo OAuth confidencial criado no Identity Domain. |
 | `config/trust.json` | Modelo da Identity Propagation Trust que aceita o JWT do GitHub e define a identidade federada. |
@@ -182,7 +182,7 @@ Se estiver repetindo o lab no mesmo repositório, o `cleanup.sh` anterior deixou
 
 ## Autorizar a identidade federada no workspace
 
-O `apply` configura a troca OIDC → RPST e a policy IAM. O AIDP exige também uma permissão no workspace. Como o OCID da identidade federada é observado depois da primeira chamada, faça uma execução inicial, identifique esse OCID no Audit e conceda `USER` a uma role exclusiva do laboratório. **Não reutilize o OCID de um teste anterior:** ao recriar a integração, confirme a identidade emitida nesta execução.
+O `apply` configura a troca OIDC → RPST e a policy IAM. O AIDP exige também uma permissão no workspace. Como o OCID da identidade federada é observado depois da primeira chamada, faça uma execução inicial com `discovery_only=true`: ela consulta o AIDP, registra o principal no Audit e termina sem tentar enviar o notebook. Depois conceda `USER` a uma role exclusiva do laboratório. **Não reutilize o OCID de um teste anterior:** ao recriar a integração, confirme a identidade emitida nesta execução.
 
 Execute os comandos na pasta do repositório de teste. O script usa o profile administrativo de `config/lab.env` e isola as variáveis `OCI_CLI_*` que possam estar ativas no terminal.
 
@@ -190,7 +190,8 @@ Execute os comandos na pasta do repositório de teste. O script usa o profile ad
 
 ```bash
 if DISPATCH_OUTPUT=$(gh workflow run oci-aidp-rpst.yml \
-     --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_BRANCH" 2>&1); then
+     --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_BRANCH" \
+     -f discovery_only=true 2>&1); then
   printf '%s\n' "$DISPATCH_OUTPUT"
   RUN_ID=$(printf '%s\n' "$DISPATCH_OUTPUT" | \
     sed -nE 's#.*https://github.com/[^[:space:]]+/actions/runs/([0-9]+).*#\1#p' | head -n 1)
@@ -204,7 +205,7 @@ else
 fi
 ```
 
-**Passo 2 — acompanhar a execução.** Use o `RUN_ID` exibido no passo 1. Se abriu outro terminal, informe esse número novamente. Sem o grant, o envio do notebook pode terminar em `403 NotAllowed`; nessa etapa, isso serve para obter o principal observado pelo AIDP. Confirme no log que a troca por RPST e a listagem de workspaces ocorreram antes do `403`.
+**Passo 2 — acompanhar a execução.** Use o `RUN_ID` exibido no passo 1. Se abriu outro terminal, informe esse número novamente. A execução de descoberta deve terminar com sucesso, com a troca por RPST e a consulta AIDP concluídas; a etapa de envio do notebook fica ignorada.
 
 ```bash
 if [[ "$RUN_ID" =~ ^[0-9]+$ ]]; then
@@ -234,7 +235,7 @@ O `USER` do workspace permite criar arquivos na pasta Shared. Este lab concede a
 
 ## Executar novamente e validar
 
-Repita os dois passos acima: dispare o workflow, extraia o ID do link devolvido pelo próprio comando e acompanhe essa execução. Agora ela deve terminar com sucesso.
+Dispare o workflow sem `discovery_only`, extraia o ID do link devolvido pelo próprio comando e acompanhe essa nova execução. Ela deve enviar e consultar o notebook com sucesso.
 
 ```bash
 source <(sed 's/\r$//' config/lab.env)
@@ -274,14 +275,15 @@ Para reutilizar o mesmo workflow em outro workspace ou com outro notebook versio
       -f notebook_file=notebooks/outro.ipynb \
       -f destination_path=Shared/outro.ipynb
 
-`workspace_key` vazio usa a variável `AIDP_WORKSPACE_KEY`; `notebook_file` vazio usa `notebooks/hello.ipynb`; `destination_path` vazio gera um nome único para cada tentativa. Um destino explícito pode substituir um notebook existente com o mesmo caminho: escolha um nome novo para o teste. O arquivo de origem deve ser um `.ipynb` válido dentro do repositório. Os parâmetros de autenticação e escopo OCI continuam configurados no laboratório e nas variáveis do repositório.
+`workspace_key` vazio usa a variável `AIDP_WORKSPACE_KEY`; `notebook_file` vazio usa `notebooks/hello.ipynb`; `destination_path` vazio gera um nome único para cada tentativa. Um destino explícito pode substituir um notebook existente com o mesmo caminho: escolha um nome novo para o teste. O arquivo de origem deve ser um `.ipynb` válido dentro do repositório. `discovery_only=true` apenas consulta o AIDP e não envia arquivo. Os parâmetros de autenticação e escopo OCI continuam configurados no laboratório e nas variáveis do repositório.
 
 O workflow:
 
 1. instala uma release fixada da CLI oficial AIDP;
 2. troca OIDC por RPST;
 3. publica somente caminhos seguros para token, chave e profile temporários;
-4. envia um notebook mínimo como objeto `NOTEBOOK` e confirma sua existência com a CLI AIDP, usando o mesmo RPST.
+4. consulta o AIDP e registra o principal federado no Audit;
+5. no modo normal, envia um notebook mínimo como objeto `NOTEBOOK` e confirma sua existência com a CLI AIDP, usando o mesmo RPST.
 
 O sucesso do workflow comprova que a identidade federada conseguiu gravar e consultar o arquivo no workspace AIDP. Executar as células do notebook é uma operação separada e não faz parte deste laboratório.
 
@@ -318,6 +320,20 @@ bash scripts/cleanup.sh apply
 ```
 
 Quando o lab cria uma policy dedicada, a limpeza a remove. Quando reutiliza uma policy existente, remove somente a statement do lab. A instância AIDP, o workspace, o cluster, o compartment, o domínio e o repositório são preservados. Se alguma chamada falhar, consulte o recurso antes de repetir a etapa; não apague `.state/` para tentar novamente.
+
+## Recomeçar no mesmo repositório de teste
+
+Conclua a limpeza acima antes de recriar a integração. Preserve a pasta anterior e seus arquivos `.state/` como registro; use um clone local novo, sem estado gerado. O repositório GitHub e os arquivos versionados permanecem disponíveis. Copie apenas `config/lab.env` da pasta anterior, depois confirme que ele ainda aponta para o mesmo repositório, AIDP e workspace.
+
+```bash
+source <(sed 's/\r$//' config/lab.env)
+gh repo clone "$GITHUB_REPOSITORY" ../oci-rpst-aidp-restart
+cp config/lab.env ../oci-rpst-aidp-restart/config/lab.env
+cd ../oci-rpst-aidp-restart
+bash scripts/configure.sh check
+```
+
+Valide ou renove a sessão OCI conforme **Criar a integração**. Execute `configure.sh plan` e `apply` no clone novo. A limpeza anterior desabilitou o workflow; habilite-o novamente com `gh workflow enable oci-aidp-rpst.yml --repo "$GITHUB_REPOSITORY"`. Depois siga **Autorizar a identidade federada no workspace**: primeiro a execução `discovery_only=true`, depois `workspace-access.sh plan` e `apply`, e por último a execução completa que envia o notebook. Guarde os dois IDs de execução para conferir o Audit e a limpeza.
 
 ## Referências
 
