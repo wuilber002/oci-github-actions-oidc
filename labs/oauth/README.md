@@ -1,5 +1,7 @@
 # Lab OAUTH: OAuth Access Token e impersonação
 
+[Leia este arquivo em inglês](README.en.md)
+
 Este laboratório usa o OIDC do GitHub para obter um OAuth Access Token e consultar o usuário de serviço por ID na API Users do Identity Domain. O workflow roda em um runner hospedado no GitHub.
 
 **O Client Secret do aplicativo é uma credencial persistente.** Ele fica em Actions Secrets; o token recebido é temporário. Não há geração de chave RSA pelo runner neste fluxo.

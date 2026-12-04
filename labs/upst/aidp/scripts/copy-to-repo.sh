@@ -15,7 +15,7 @@ FILES=(
   scripts/manage.py scripts/validate.py scripts/delete-notebook.sh
   requirements.txt notebooks/hello.ipynb
 )
-DESTINATIONS=("${FILES[@]}" OCI-AIDP-UPST-LAB.md)
+DESTINATIONS=("${FILES[@]}" OCI-AIDP-UPST-LAB.md OCI-AIDP-UPST-LAB.en.md)
 for parent in .github .github/workflows config scripts notebooks; do
   [[ ! -L "$TARGET/$parent" ]] || { echo "Destino com link simbolico: $parent. Revise manualmente." >&2; exit 1; }
   [[ ! -e "$TARGET/$parent" || -d "$TARGET/$parent" ]] || { echo "Destino nao e um diretorio: $parent" >&2; exit 1; }
@@ -30,7 +30,8 @@ mkdir -p "$TARGET/.github/workflows" "$TARGET/config" "$TARGET/scripts" "$TARGET
 for name in "${FILES[@]}"; do
   cp -- "$SOURCE/$name" "$TARGET/$name"
 done
-cp -- "$SOURCE/README.md" "$TARGET/OCI-AIDP-UPST-LAB.md"
+sed 's#](README.en.md)#](OCI-AIDP-UPST-LAB.en.md)#g' "$SOURCE/README.md" > "$TARGET/OCI-AIDP-UPST-LAB.md"
+sed 's#](README.md)#](OCI-AIDP-UPST-LAB.md)#g' "$SOURCE/README.en.md" > "$TARGET/OCI-AIDP-UPST-LAB.en.md"
 printf '\n# OCI WIF laboratory\n' >> "$TARGET/.gitignore"
 cat -- "$SOURCE/.gitignore" >> "$TARGET/.gitignore"
 printf '\n# OCI WIF laboratory\n' >> "$TARGET/.gitattributes"

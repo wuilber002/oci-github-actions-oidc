@@ -1,5 +1,7 @@
 # Laboratório GitHub Actions → RPST → Oracle AI Data Platform
 
+[Leia este arquivo em inglês](README.en.md)
+
 Este laboratório entrega um exemplo reproduzível de GitHub Actions para Oracle AI Data Platform (AIDP). O job obtém um JWT OIDC do GitHub, troca-o por um RPST temporário no OCI e usa a CLI oficial AIDP com autenticação security_token.
 
 O Python gera uma chave privada RSA efêmera, obtém o RPST e prepara um profile OCI em RUNNER_TEMP. O token, a chave e o profile recebem permissão 0600, não são enviados aos logs, outputs ou artifacts, e deixam de existir junto com o runner.
@@ -117,7 +119,7 @@ Na pasta `oci-rpst-aidp-lab`, inicialize o Git, registre somente os arquivos do 
 ```bash
 source <(sed 's/\r$//' config/lab.env)
 git init --initial-branch "$GITHUB_BRANCH"
-git add README.md .gitignore .gitattributes .github config docs scripts notebooks
+git add README.md README.en.md .gitignore .gitattributes .github config docs scripts notebooks
 git commit -m "Add AIDP RPST laboratory"
 gh repo create "$GITHUB_REPOSITORY" --private --source=. --remote=origin --push
 ```
@@ -134,7 +136,7 @@ gh repo clone "$GITHUB_REPOSITORY" ../oci-rpst-aidp-target
 git -C ../oci-rpst-aidp-target switch "$GITHUB_BRANCH"
 bash scripts/copy-to-repo.sh ../oci-rpst-aidp-target
 cd ../oci-rpst-aidp-target
-git add OCI-AIDP-RPST-LAB.md .gitignore .gitattributes .github config docs scripts notebooks
+git add OCI-AIDP-RPST-LAB.md OCI-AIDP-RPST-LAB.en.md .gitignore .gitattributes .github config docs scripts notebooks
 git commit -m "Add AIDP RPST laboratory"
 git push origin "$GITHUB_BRANCH"
 ```

@@ -77,8 +77,10 @@ fi
             if scenario == 'existing-history':
                 self.assertEqual((target / 'README.md').read_text(),'Existing project\n')
                 self.assertIn('OCI-WIF-LAB.md',files)
+                self.assertIn('OCI-WIF-LAB.en.md',files)
             if not scenario.startswith('existing'):
                 self.assertIn('README.md',files)
+                self.assertIn('README.en.md',files)
                 self.assertNotIn('OCI-WIF-LAB.md',files)
 
     def test_new_repository(self):

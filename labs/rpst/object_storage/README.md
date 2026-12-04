@@ -1,5 +1,7 @@
 # Configurar o laboratório GitHub Actions com OCI
 
+[Leia este arquivo em inglês](README.en.md)
+
 Este roteiro configura um repositório próprio para acessar OCI Object Storage por GitHub Actions. O workflow troca o token OIDC do GitHub por um RPST de 20 minutos e lista até 10 objetos de um bucket privado.
 
 O fluxo usa `client_id` e `client_secret` de um aplicativo OAuth. O segredo fica em GitHub Actions Secrets. Uma chave RSA temporária é gerada em memória por execução, e o aplicativo do workflow não recebe papel administrativo. [Fluxo documentado pela Oracle](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/token_exchange_grant_type_workload_id-federation.htm)
@@ -120,7 +122,7 @@ bash scripts/configure.sh check
 source <(sed 's/\r$//' config/lab.env)
 git init --initial-branch "$GITHUB_BRANCH"
 git check-ignore config/lab.env
-git add README.md .gitignore .gitattributes .github config scripts requirements.txt
+git add README.md README.en.md .gitignore .gitattributes .github config scripts requirements.txt
 git diff --cached --stat
 git commit -m "Add OCI WIF laboratory"
 gh repo create "$GITHUB_REPOSITORY" --private --source=. --remote=origin --push
@@ -163,7 +165,7 @@ Depois de conferir a cópia e a branch:
 ```bash
 git check-ignore config/lab.env
 git status --short
-git add OCI-WIF-LAB.md .gitignore .gitattributes \
+git add OCI-WIF-LAB.md OCI-WIF-LAB.en.md .gitignore .gitattributes \
   .github/workflows/oci-wif-integration.yml \
   config/app.json config/trust.json config/lab.env.example \
   scripts/configure.sh scripts/cleanup.sh scripts/copy-to-repo.sh \

@@ -14,7 +14,7 @@ FILES=(
   scripts/configure.sh scripts/cleanup.sh scripts/copy-to-repo.sh
   scripts/manage.py scripts/validate.py requirements.txt
 )
-DESTINATIONS=("${FILES[@]}" OCI-WIF-LAB.md)
+DESTINATIONS=("${FILES[@]}" OCI-WIF-LAB.md OCI-WIF-LAB.en.md)
 [[ ! -f "$SOURCE/config/lab.env" ]] || DESTINATIONS+=(config/lab.env)
 for parent in .github .github/workflows config scripts; do
   [[ ! -L "$TARGET/$parent" ]] || { echo "Destino com link simbolico: $parent. Revise manualmente." >&2; exit 1; }
@@ -30,7 +30,8 @@ mkdir -p "$TARGET/.github/workflows" "$TARGET/config" "$TARGET/scripts"
 for name in "${FILES[@]}"; do
   cp -- "$SOURCE/$name" "$TARGET/$name"
 done
-cp -- "$SOURCE/README.md" "$TARGET/OCI-WIF-LAB.md"
+sed 's#](README.en.md)#](OCI-WIF-LAB.en.md)#g' "$SOURCE/README.md" > "$TARGET/OCI-WIF-LAB.md"
+sed 's#](README.md)#](OCI-WIF-LAB.md)#g' "$SOURCE/README.en.md" > "$TARGET/OCI-WIF-LAB.en.md"
 printf '\n# OCI WIF laboratory\n' >> "$TARGET/.gitignore"
 cat -- "$SOURCE/.gitignore" >> "$TARGET/.gitignore"
 printf '\n# OCI WIF laboratory\n' >> "$TARGET/.gitattributes"

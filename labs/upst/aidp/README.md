@@ -1,5 +1,7 @@
 # Laboratório GitHub OIDC → OCI UPST → AIDP
 
+[Leia este arquivo em inglês](README.en.md)
+
 Este laboratório executa um GitHub Actions workflow em um runner hospedado pelo GitHub. O job solicita um JWT OIDC, troca-o por um **User Principal Session Token (UPST)** que representa um usuário de serviço do Identity Domain e envia um notebook `.ipynb` para um workspace do Oracle AI Data Platform (AIDP). A chave RSA usada para vincular o UPST e assinar chamadas OCI existe só na memória do processo.
 
 O aplicativo OAuth usa `client_id` e **`client_secret` persistente**; o segredo fica em GitHub Actions Secrets. O usuário de serviço também é persistente até a limpeza. O objetivo é demonstrar o acesso ao AIDP com uma identidade que pode receber permissões `USER` no workspace, não eliminar toda credencial permanente.
@@ -52,7 +54,7 @@ Se ainda não criou o repositório, publique a cópia do lab:
 ```bash
 git init --initial-branch "$GITHUB_BRANCH"
 git check-ignore config/lab.env
-git add README.md .gitignore .gitattributes .github config scripts notebooks requirements.txt
+git add README.md README.en.md .gitignore .gitattributes .github config scripts notebooks requirements.txt
 git commit -m "Add AIDP UPST laboratory"
 gh repo create "$GITHUB_REPOSITORY" --private --source=. --remote=origin --push
 ```
@@ -70,7 +72,7 @@ source <(sed 's/\r$//' config/lab.env)
 if ! git rev-parse --verify HEAD >/dev/null 2>&1; then
   git symbolic-ref HEAD "refs/heads/$GITHUB_BRANCH"
 fi
-git add .github config scripts notebooks requirements.txt .gitignore .gitattributes OCI-AIDP-UPST-LAB.md
+git add .github config scripts notebooks requirements.txt .gitignore .gitattributes OCI-AIDP-UPST-LAB.md OCI-AIDP-UPST-LAB.en.md
 git diff --cached --stat
 git commit -m "Add AIDP UPST laboratory"
 git push -u origin "$GITHUB_BRANCH"

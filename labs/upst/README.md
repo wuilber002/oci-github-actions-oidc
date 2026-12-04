@@ -1,5 +1,7 @@
 # Lab UPST: UPST e impersonação para Object Storage
 
+[Leia este arquivo em inglês](README.en.md)
+
 Este laboratório usa o OIDC do GitHub para obter um UPST e listar até 10 objetos de um bucket privado com a identidade do usuário de serviço. O workflow roda em um runner hospedado no GitHub.
 
 **O Client Secret do aplicativo é uma credencial persistente.** Ele fica em Actions Secrets; o token recebido é temporário. A chave RSA temporária é gerada em memória; a chave pública acompanha a troca e a privada assina as chamadas OCI.
@@ -91,7 +93,7 @@ bash scripts/configure.sh check
 source <(sed 's/\r$//' config/lab.env)
 git init --initial-branch "$GITHUB_BRANCH"
 git check-ignore config/lab.env
-git add README.md .gitignore .gitattributes .github config scripts requirements.txt
+git add README.md README.en.md .gitignore .gitattributes .github config scripts requirements.txt
 git diff --cached --stat
 git commit -m "Add OCI token exchange laboratory"
 gh repo create "$GITHUB_REPOSITORY" --private --source=. --remote=origin --push
@@ -119,7 +121,7 @@ nano config/lab.env
 source <(sed 's/\r$//' config/lab.env)
 git check-ignore config/lab.env
 git status --short
-git add OCI-WIF-LAB.md .gitignore .gitattributes .github config scripts requirements.txt
+git add OCI-WIF-LAB.md OCI-WIF-LAB.en.md .gitignore .gitattributes .github config scripts requirements.txt
 git diff --cached --stat
 git commit -m "Add OCI token exchange laboratory"
 git push -u origin "$GITHUB_BRANCH"

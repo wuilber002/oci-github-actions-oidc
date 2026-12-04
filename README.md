@@ -1,5 +1,7 @@
 # Laboratórios GitHub Actions e OCI com OIDC
 
+[Leia este arquivo em inglês](README.en.md)
+
 Cinco cenários de laboratório para comparar a troca do token OIDC do GitHub por credenciais temporárias OCI. Todos executam em runners hospedados no GitHub e usam os CLIs OCI e GitHub na configuração local.
 
 | Lab | Token recebido | Identidade representada | Validação |

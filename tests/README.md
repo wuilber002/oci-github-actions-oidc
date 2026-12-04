@@ -1,5 +1,7 @@
 # Verificações locais do catálogo
 
+[Leia este arquivo em inglês](README.en.md)
+
 Execute na raiz do catálogo em Linux/WSL, sem credenciais OCI/GitHub. Os testes usam serviços simulados e repositórios Git temporários locais. Não criam, alteram ou removem recursos nos serviços.
 
 ```bash

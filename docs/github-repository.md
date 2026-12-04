@@ -1,5 +1,7 @@
 # Preparar um repositório GitHub para um laboratório
 
+[Leia este arquivo em inglês](github-repository.en.md)
+
 Este procedimento prepara um repositório de teste com os arquivos de um laboratório, o workflow na raiz correta e uma branch padrão publicada. Não configura nem cria recursos OCI.
 
 Use Bash em Linux ou WSL com Git e GitHub CLI instalados. Configure nome e e-mail do Git para os commits. Use a pasta do lab já copiada ou escolha uma pasta de destino nova. Pare se algum comando falhar; os blocos de publicação interrompem a execução na primeira falha. O repositório público do catálogo é somente a origem dos exemplos; use um repositório de teste próprio como destino.
@@ -62,7 +64,7 @@ Execute o bloco completo. Os parênteses executam os comandos em um subshell; `s
 ```bash
 (
   set -e
-  for file in README.md .gitignore .gitattributes \
+  for file in README.md README.en.md .gitignore .gitattributes \
       ".github/workflows/$WORKFLOW" config/app.json scripts/copy-to-repo.sh; do
     if [[ ! -f "$LAB_SOURCE_DIR/$file" ]]; then
       echo "Copia incompleta: falta $file. Copie incluindo arquivos ocultos; consulte a secao de recuperacao." >&2
@@ -80,6 +82,7 @@ Execute o bloco completo. Os parênteses executam os comandos em um subshell; `s
     bash "$LAB_SOURCE_DIR/scripts/copy-to-repo.sh" "$LAB_TARGET_DIR"
     cd "$LAB_TARGET_DIR"
     mv OCI-WIF-LAB.md README.md
+    mv OCI-WIF-LAB.en.md README.en.md
   else
     cd "$LAB_TARGET_DIR"
     GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || true)
@@ -100,7 +103,7 @@ Execute o bloco completo. Os parênteses executam os comandos em um subshell; `s
     exit 1
   fi
   git check-ignore config/lab.env .generated/context.json .state/resources.json
-  git add README.md .gitignore .gitattributes .github config scripts requirements.txt
+  git add README.md README.en.md .gitignore .gitattributes .github config scripts requirements.txt
   git diff --cached --stat
   git commit -m "Add OCI OIDC laboratory"
   gh repo create "$GITHUB_REPOSITORY" --private --source=. --remote=origin --push
@@ -135,7 +138,7 @@ fi
   git branch --show-current
   git check-ignore config/lab.env .generated/context.json .state/resources.json
   git status --short
-  git add OCI-WIF-LAB.md .gitignore .gitattributes .github config scripts requirements.txt
+  git add OCI-WIF-LAB.md OCI-WIF-LAB.en.md .gitignore .gitattributes .github config scripts requirements.txt
   git diff --cached --stat
   git commit -m "Add OCI OIDC laboratory"
   git push -u origin "$GITHUB_BRANCH"
