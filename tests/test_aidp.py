@@ -73,6 +73,9 @@ class AidpExchangeTests(unittest.TestCase):
             self.assertIn('key_file=' + outputs['oci_private_key_file'],
                           Path(outputs['oci_config_file']).read_text())
             self.assertEqual(Path(outputs['oci_security_token_file']).read_text(), 'rpst.jwt.value\n')
+            private_key = Path(outputs['oci_private_key_file']).read_text()
+            self.assertNotIn('BEGIN PRIVATE KEY', log.getvalue())
+            self.assertNotIn(private_key.splitlines()[1], log.getvalue())
             request_body = parse_qs(calls[1].data.decode())
             self.assertEqual(request_body['requested_token_type'], ['urn:oci:token-type:oci-rpst'])
             visible = '\n'.join(line for line in log.getvalue().splitlines()

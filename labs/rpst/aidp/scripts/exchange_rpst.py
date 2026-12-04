@@ -112,7 +112,6 @@ def main():
     if not isinstance(rpst, str) or rpst.count(".") != 2:
         die("OCI nao retornou um RPST JWT valido.")
     print("::add-mask::" + rpst, flush=True)
-    print("::add-mask::" + private_pem.decode(), flush=True)
 
     temporary_root = Path(os.environ["RUNNER_TEMP"]).resolve()
     if not temporary_root.is_dir():
