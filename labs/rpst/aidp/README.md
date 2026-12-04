@@ -20,7 +20,7 @@ O Python gera uma chave privada RSA efêmera, obtém o RPST e prepara um profile
 | `scripts/exchange_rpst.py` | Solicita o JWT OIDC ao GitHub, gera o par RSA efêmero, troca o JWT por RPST e prepara o profile temporário para a CLI. |
 | `scripts/workspace-access.sh` | Localiza o principal federado no Audit, cria a role e o grant `USER` no workspace e depois os remove, usando OCI CLI e GitHub CLI. |
 | `notebooks/hello.ipynb` | Notebook mínimo enviado ao workspace para comprovar escrita e leitura no AIDP. Suas células não são executadas pelo workflow. |
-| `docs/oidc-rpst-aidp.svg` | Ilustra as claims do JWT, sua propagação ao RPST, a policy IAM e o grant do workspace AIDP. |
+| `docs/oidc-rpst-aidp.svg` | Ilustra as claims do JWT, sua propagação ao RPST, a policy IAM e o grant do workspace AIDP. A versão em inglês está em `docs/oidc-rpst-aidp.en.svg`. |
 | `scripts/cleanup.sh` | Planeja e remove app, trust, policy do lab e configuração do GitHub, conforme o estado local. O notebook é removido separadamente. |
 | `scripts/copy-to-repo.sh` | Copia os arquivos necessários do laboratório para um repositório de teste já existente. |
 | `.gitignore` | Impede o versionamento do arquivo de ambiente, estado, plano e credenciais locais. |

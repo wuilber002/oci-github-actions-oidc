@@ -20,7 +20,7 @@ Python generates an ephemeral RSA private key, obtains the RPST, and prepares an
 | `scripts/exchange_rpst.py` | Requests the JWT OIDC from GitHub, generates the ephemeral RSA pair, exchanges the JWT for RPST and prepares the temporary profile for the CLI. |
 | `scripts/workspace-access.sh` | Finds the federated principal in Audit, creates the role and grant `USER` in the workspace, and then removes them, using OCI CLI and GitHub CLI. |
 | `notebooks/hello.ipynb` | Minimum notebook sent to the workspace to prove writing and reading in AIDP. Your cells are not executed by the workflow. |
-| `docs/oidc-rpst-aidp.svg` | It illustrates the JWT claims, their propagation to the RPST, the IAM policy and the AIDP workspace grant. |
+| `docs/oidc-rpst-aidp.en.svg` | Illustrates JWT claims, their propagation to the RPST, the IAM policy, and the AIDP workspace grant. |
 | `scripts/cleanup.sh` | Plan and remove app, trust, lab policy, and GitHub configuration, depending on local status. The notebook is removed separately. |
 | `scripts/copy-to-repo.sh` | Copies the necessary files from the lab to an existing test repository. |
 | `.gitignore` | Prevents versioning of the environment, state, plan and local credentials file. |
@@ -32,7 +32,7 @@ Python generates an ephemeral RSA private key, obtains the RPST, and prepares an
 
 The design adapts the steps **JWT received → claims propagated to RPST → IAM policy → workspace permission** to AIDP. The values ​​are examples; `configure.sh` generates the actual conditions for the informed repository.
 
-![GitHub OIDC flow, OCI RPST, IAM policy and AIDP workspace permission](docs/oidc-rpst-aidp.svg)
+![GitHub OIDC flow, OCI RPST, IAM policy and AIDP workspace permission](docs/oidc-rpst-aidp.en.svg)
 
 The job requests the JWT from GitHub. To exchange it, use the OAuth application configured with `client_id` and `client_secret` and present an RSA public key. The private key stays in the runner and signs OCI calls after the RPST is issued. The IAM policy and the `USER` grant in the workspace are different checks: a valid policy alone does not authorize the notebook to be sent to the workspace.
 
@@ -55,7 +55,7 @@ sequenceDiagram
 
     Job->>OIDC: Requests OIDC JWT for configured audience
     OIDC-->>Job: Signed JWT with workflow claims
-    Job->>Job: Generates ephemeral RSA pair; keeps private key on runner
+    Job->>Job: Generates ephemeral RSA pair and keeps private key on runner
     Job->>Domain: Sends JWT, public key, client_id/secret and RPST request
     Domain->>OIDC: Retrieves GitHub JWKS public keys
     Domain->>Domain: Validates JWT, claims, trust and application

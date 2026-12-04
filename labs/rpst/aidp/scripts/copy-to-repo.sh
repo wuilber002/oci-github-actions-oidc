@@ -14,7 +14,7 @@ FILES=(
   scripts/configure.sh scripts/cleanup.sh scripts/copy-to-repo.sh
   scripts/render.jq scripts/exchange_rpst.py scripts/workspace-access.sh
   notebooks/hello.ipynb
-  docs/oidc-rpst-aidp.svg
+  docs/oidc-rpst-aidp.svg docs/oidc-rpst-aidp.en.svg
 )
 DESTINATIONS=("${FILES[@]}" OCI-AIDP-RPST-LAB.md OCI-AIDP-RPST-LAB.en.md)
 [[ ! -f "$SOURCE/config/lab.env" ]] || DESTINATIONS+=(config/lab.env)
